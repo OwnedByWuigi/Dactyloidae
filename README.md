@@ -1,3 +1,13 @@
+# Notice!
+
+The UXP repo for Dactyloidae is no longer regularly maintained. We will only provide important changes for the forseeable future.
+
+If you want a smooth transition, use <a href="https://repo.dactyloidae.xyz/Dactyloidae/Dactyl68">Dactyloidae 15.0 and above</a>. You're still getting Windows 2000 support, and all the perks of UXP, just in a newer and faster browser core.
+
+If you want to keep using a UXP browser, use <a href="https://basilisk-browser.org">Basilisk.</a>
+
+On XP and want to keep using UXP? Consider <a href="https://rtfreesoft.blogspot.com/">roytam1's builds.</a>
+
 <img src="browser/branding/unofficial/content/about-wordmark.svg" alt="Dactyloidae web browser" height="60">
 <br>
 <a href="https://discord.gg/ycmQAMej77">Official Discord server</a> | <a href="https://t.me/dactyloidae">Official Telegram channel</a>
