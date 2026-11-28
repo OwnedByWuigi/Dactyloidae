@@ -20,6 +20,7 @@
 #include "mozilla/PodOperations.h"
 #include "prsystem.h" // for PR_GetNumberOfProcessors
 #include "libyuv/convert.h"
+#include <string.h>
 
 #include "libavutil/pixfmt.h"
 #if LIBAVCODEC_VERSION_MAJOR < 54
@@ -363,6 +364,7 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
 
   VideoData::YCbCrBuffer b;
   nsTArray<uint8_t> converted10Bit;
+  RefPtr<MediaByteBuffer> native10Bit;
   uint8_t* convertedY = nullptr;
   uint8_t* convertedU = nullptr;
   uint8_t* convertedV = nullptr;
@@ -422,15 +424,48 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
     const uint32_t height = mFrame->height;
     const uint32_t chromaWidth = (width + 1) / 2;
     const uint32_t chromaHeight = (height + 1) / 2;
+    const CheckedUint32 yStride = CheckedUint32(width) * sizeof(uint16_t);
+    const CheckedUint32 chromaStride =
+      CheckedUint32(chromaWidth) * sizeof(uint16_t);
     const CheckedUint32 ySize = CheckedUint32(width) * height;
     const CheckedUint32 chromaSize = CheckedUint32(chromaWidth) * chromaHeight;
     const CheckedUint32 totalSize = ySize + chromaSize * 2;
-    if (!totalSize.isValid() ||
+    const CheckedUint32 nativeYSize = yStride * height;
+    const CheckedUint32 nativeChromaSize = chromaStride * chromaHeight;
+    const CheckedUint32 nativeTotalSize =
+      nativeYSize + nativeChromaSize * 2;
+    if (!totalSize.isValid() || !nativeTotalSize.isValid() ||
         mFrame->linesize[0] <= 0 || mFrame->linesize[1] <= 0 ||
         mFrame->linesize[2] <= 0 || (mFrame->linesize[0] & 1) ||
-        (mFrame->linesize[1] & 1) || (mFrame->linesize[2] & 1)) {
+        (mFrame->linesize[1] & 1) || (mFrame->linesize[2] & 1) ||
+        uint32_t(mFrame->linesize[0]) < yStride.value() ||
+        uint32_t(mFrame->linesize[1]) < chromaStride.value() ||
+        uint32_t(mFrame->linesize[2]) < chromaStride.value()) {
       return MediaResult(NS_ERROR_DOM_MEDIA_DECODE_ERR,
                          RESULT_DETAIL("Invalid 10-bit video frame layout"));
+    }
+    native10Bit = new MediaByteBuffer();
+    if (!native10Bit->SetLength(nativeTotalSize.value(), fallible)) {
+      return MediaResult(NS_ERROR_OUT_OF_MEMORY,
+                         RESULT_DETAIL("10-bit sample preservation failed"));
+    }
+    const uint32_t nativeOffsets[3] = {
+      0,
+      nativeYSize.value(),
+      nativeYSize.value() + nativeChromaSize.value()
+    };
+    const uint32_t nativeStrides[3] = {
+      yStride.value(), chromaStride.value(), chromaStride.value()
+    };
+    const uint32_t nativeWidths[3] = { width, chromaWidth, chromaWidth };
+    const uint32_t nativeHeights[3] = { height, chromaHeight, chromaHeight };
+    for (uint32_t plane = 0; plane < 3; ++plane) {
+      for (uint32_t row = 0; row < nativeHeights[plane]; ++row) {
+        memcpy(native10Bit->Elements() + nativeOffsets[plane] +
+                 row * nativeStrides[plane],
+               mFrame->data[plane] + row * mFrame->linesize[plane],
+               nativeStrides[plane]);
+      }
     }
     if (!converted10Bit.SetLength(totalSize.value(), fallible)) {
       return MediaResult(NS_ERROR_OUT_OF_MEMORY,
@@ -501,6 +536,28 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
     default:
       v->mHDRMetadata.mBitDepth = 8;
       break;
+  }
+#endif
+
+#if LIBAVCODEC_VERSION_MAJOR >= 57
+  if (native10Bit) {
+    v->mHDRMetadata.mHighBitDepthData = native10Bit;
+    const uint32_t width = mFrame->width;
+    const uint32_t height = mFrame->height;
+    const uint32_t chromaWidth = (width + 1) / 2;
+    const uint32_t chromaHeight = (height + 1) / 2;
+    const uint32_t ySize = width * sizeof(uint16_t) * height;
+    const uint32_t chromaSize = chromaWidth * sizeof(uint16_t) * chromaHeight;
+    const uint32_t offsets[3] = { 0, ySize, ySize + chromaSize };
+    const uint32_t widths[3] = { width, chromaWidth, chromaWidth };
+    const uint32_t heights[3] = { height, chromaHeight, chromaHeight };
+    for (uint32_t plane = 0; plane < 3; ++plane) {
+      v->mHDRMetadata.mHighBitDepthPlanes[plane].mOffset = offsets[plane];
+      v->mHDRMetadata.mHighBitDepthPlanes[plane].mWidth = widths[plane];
+      v->mHDRMetadata.mHighBitDepthPlanes[plane].mHeight = heights[plane];
+      v->mHDRMetadata.mHighBitDepthPlanes[plane].mStride =
+        widths[plane] * sizeof(uint16_t);
+    }
   }
 #endif
 

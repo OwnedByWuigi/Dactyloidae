@@ -465,10 +465,22 @@ public:
   // The numeric color values use the ISO/IEC 23001-8 code points so decoder
   // backends can preserve values without translating between API enums.
   struct HDRMetadata {
+    struct Plane {
+      uint32_t mOffset = 0;
+      uint32_t mWidth = 0;
+      uint32_t mHeight = 0;
+      uint32_t mStride = 0;
+    };
+
     uint16_t mColorPrimaries = 2;       // unspecified
     uint16_t mTransferCharacteristics = 2;
     uint16_t mMatrixCoefficients = 2;
     uint8_t mBitDepth = 8;
+    // Packed native-depth Y, Cb and Cr samples in little-endian 16-bit words.
+    // 10-bit values occupy the low bits. Retained when the compositor's 8-bit
+    // image representation cannot carry decoder output directly.
+    RefPtr<MediaByteBuffer> mHighBitDepthData;
+    Plane mHighBitDepthPlanes[3];
     nsTArray<uint8_t> mMasteringDisplay;
     nsTArray<uint8_t> mContentLightLevel;
   };

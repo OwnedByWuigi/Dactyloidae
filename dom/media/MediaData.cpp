@@ -164,6 +164,9 @@ VideoData::SizeOfIncludingThis(MallocSizeOf aMallocSizeOf) const
   size_t size = aMallocSizeOf(this);
   size += mHDRMetadata.mMasteringDisplay.Length();
   size += mHDRMetadata.mContentLightLevel.Length();
+  if (mHDRMetadata.mHighBitDepthData) {
+    size += mHDRMetadata.mHighBitDepthData->Length();
+  }
 
   // Currently only PLANAR_YCBCR has a well defined function for determining
   // it's size, so reporting is limited to that type.
