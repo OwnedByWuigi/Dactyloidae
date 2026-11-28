@@ -12,12 +12,14 @@
 #include "VPXDecoder.h"
 #include "MP4Decoder.h"
 #include "mozilla/layers/KnowsCompositor.h"
+#include "mozilla/CheckedInt.h"
 
 #include "FFmpegVideoDecoder.h"
 #include "FFmpegLog.h"
 #include "MediaPrefs.h"
 #include "mozilla/PodOperations.h"
 #include "prsystem.h" // for PR_GetNumberOfProcessors
+#include "libyuv/convert.h"
 
 #include "libavutil/pixfmt.h"
 #if LIBAVCODEC_VERSION_MAJOR < 54
@@ -38,13 +40,22 @@ namespace mozilla
 /**
  * FFmpeg calls back to this function with a list of pixel formats it supports.
  * We choose a pixel format that we support and return it.
- * For now, we just look for YUV420P, YUVJ420P and YUV444 as those are the only
- * only non-HW accelerated format supported by FFmpeg's H264 and VP9 decoder.
+ * We accept planar YUV formats that can be represented by the image pipeline.
  */
 static AVPixelFormat
 ChoosePixelFormat(AVCodecContext* aCodecContext, const AVPixelFormat* aFormats)
 {
   FFMPEG_LOG("Choosing FFmpeg pixel format for video decoding.");
+#if LIBAVCODEC_VERSION_MAJOR >= 57
+  // Prefer the 10-bit 4:2:0 format whenever the decoder offers it, even when
+  // an 8-bit fallback appears earlier in its format list.
+  for (const AVPixelFormat* format = aFormats; *format > -1; ++format) {
+    if (*format == AV_PIX_FMT_YUV420P10LE) {
+      FFMPEG_LOG("Requesting pixel format YUV420P10LE.");
+      return AV_PIX_FMT_YUV420P10LE;
+    }
+  }
+#endif
   for (; *aFormats > -1; aFormats++) {
     switch (*aFormats) {
       case AV_PIX_FMT_YUV444P:
@@ -351,6 +362,10 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
               aPts, mFrame->pkt_dts, aDuration, mCodecContext->reordered_opaque);
 
   VideoData::YCbCrBuffer b;
+  nsTArray<uint8_t> converted10Bit;
+  uint8_t* convertedY = nullptr;
+  uint8_t* convertedU = nullptr;
+  uint8_t* convertedV = nullptr;
   b.mPlanes[0].mData = mFrame->data[0];
   b.mPlanes[1].mData = mFrame->data[1];
   b.mPlanes[2].mData = mFrame->data[2];
@@ -378,6 +393,10 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
       case AVCOL_SPC_BT709:
         b.mYUVColorSpace = YUVColorSpace::BT709;
         break;
+      case AVCOL_SPC_BT2020_NCL:
+      case AVCOL_SPC_BT2020_CL:
+        b.mYUVColorSpace = YUVColorSpace::BT2020;
+        break;
       case AVCOL_SPC_SMPTE170M:
       case AVCOL_SPC_BT470BG:
         b.mYUVColorSpace = YUVColorSpace::BT601;
@@ -389,10 +408,58 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
         break;
     }
   }
- if (mLib->av_frame_get_color_range) {
-   auto range = mLib->av_frame_get_color_range(mFrame);
-   b.mColorRange = range == AVCOL_RANGE_JPEG ? ColorRange::FULL : ColorRange::LIMITED;
- }
+  if (mLib->av_frame_get_color_range) {
+    auto range = mLib->av_frame_get_color_range(mFrame);
+    b.mColorRange = range == AVCOL_RANGE_JPEG ? ColorRange::FULL : ColorRange::LIMITED;
+  }
+
+#if LIBAV_VER >= 57
+  // The image/compositor interfaces currently store 8-bit planar YCbCr.
+  // Reduce 10-bit samples to 8-bit for that path while keeping the original
+  // HDR color description on VideoData for later HDR-aware output paths.
+  if (mFrame->format == AV_PIX_FMT_YUV420P10LE) {
+    const uint32_t width = mFrame->width;
+    const uint32_t height = mFrame->height;
+    const uint32_t chromaWidth = (width + 1) / 2;
+    const uint32_t chromaHeight = (height + 1) / 2;
+    const CheckedUint32 ySize = CheckedUint32(width) * height;
+    const CheckedUint32 chromaSize = CheckedUint32(chromaWidth) * chromaHeight;
+    const CheckedUint32 totalSize = ySize + chromaSize * 2;
+    if (!totalSize.isValid() ||
+        mFrame->linesize[0] <= 0 || mFrame->linesize[1] <= 0 ||
+        mFrame->linesize[2] <= 0 || (mFrame->linesize[0] & 1) ||
+        (mFrame->linesize[1] & 1) || (mFrame->linesize[2] & 1)) {
+      return MediaResult(NS_ERROR_DOM_MEDIA_DECODE_ERR,
+                         RESULT_DETAIL("Invalid 10-bit video frame layout"));
+    }
+    if (!converted10Bit.SetLength(totalSize.value(), fallible)) {
+      return MediaResult(NS_ERROR_OUT_OF_MEMORY,
+                         RESULT_DETAIL("10-bit video buffer allocation failed"));
+    }
+    convertedY = converted10Bit.Elements();
+    convertedU = convertedY + ySize.value();
+    convertedV = convertedU + chromaSize.value();
+    if (libyuv::I010ToI420(
+          reinterpret_cast<const uint16_t*>(mFrame->data[0]),
+          mFrame->linesize[0] / 2,
+          reinterpret_cast<const uint16_t*>(mFrame->data[1]),
+          mFrame->linesize[1] / 2,
+          reinterpret_cast<const uint16_t*>(mFrame->data[2]),
+          mFrame->linesize[2] / 2,
+          convertedY, width,
+          convertedU, chromaWidth,
+          convertedV, chromaWidth,
+          width, height) != 0) {
+      return MediaResult(NS_ERROR_DOM_MEDIA_DECODE_ERR,
+                         RESULT_DETAIL("10-bit YUV conversion failed"));
+    }
+    b.mPlanes[0].mData = convertedY;
+    b.mPlanes[1].mData = convertedU;
+    b.mPlanes[2].mData = convertedV;
+    b.mPlanes[0].mStride = width;
+    b.mPlanes[1].mStride = b.mPlanes[2].mStride = chromaWidth;
+  }
+#endif
 
   RefPtr<VideoData> v =
     VideoData::CreateAndCopyData(mInfo,
@@ -437,7 +504,7 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
   }
 #endif
 
-#if LIBAV_VER >= 58
+#if LIBAVCODEC_VERSION_MAJOR >= 58
   // FFmpeg exposes mastering-display and content-light metadata as typed
   // frame side data. Preserve the payloads here so later rendering stages can
   // consume them without depending on FFmpeg's ABI-specific structs.

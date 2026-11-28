@@ -37,6 +37,13 @@ const YuvConstants* GetYUVConstants(mozilla::YUVColorSpace yuv_color_space,
         ? &libyuv::kYuvH709Constants
         : &libyuv::kYuvF709Constants;
 
+    case mozilla::YUVColorSpace::BT2020:
+      // This legacy scaler does not have BT.2020 constants. The compositor's
+      // matrix path handles BT.2020 directly; use BT.709 for this SDR fallback.
+      return color_range == mozilla::ColorRange::LIMITED
+        ? &libyuv::kYuvH709Constants
+        : &libyuv::kYuvF709Constants;
+
     default:
       MOZ_FALLTHROUGH_ASSERT("Unsupported YUVColorSpace");
     case mozilla::YUVColorSpace::BT601:

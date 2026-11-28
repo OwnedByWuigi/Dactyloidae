@@ -1107,6 +1107,16 @@ const float kBT709FullYCbCrToRGB_RowMajor[16] = {
     1.00000f, -0.18806f, -0.46997f,  0.33030f,
     1.00000f,  1.86291f,  0.00000f, -0.93511f,
     0.00000f,  0.00000f,  0.00000f,  1.00000f};
+const float kBT2020NarrowYCbCrToRGB_RowMajor[16] = {
+    1.16438f,  0.00000f,  1.67867f, -0.91569f,
+    1.16438f, -0.18733f, -0.65042f,  0.34746f,
+    1.16438f,  2.14177f,  0.00000f, -1.14786f,
+    0.00000f,  0.00000f,  0.00000f,  1.00000f};
+const float kBT2020FullYCbCrToRGB_RowMajor[16] = {
+    1.00000f,  0.00000f,  1.47460f, -0.73730f,
+    1.00000f, -0.16455f, -0.57135f,  0.36795f,
+    1.00000f,  1.88140f,  0.00000f, -0.94070f,
+    0.00000f,  0.00000f,  0.00000f,  1.00000f};
 
 const float kIdentityNarrowYCbCrToRGB_RowMajor[16] = {
     0.00000f, 0.00000f, 1.00000f, 0.00000f, 1.00000f, 0.00000f,
@@ -1123,6 +1133,9 @@ gfxUtils::YuvToRgbMatrix4x4XRowMajor(YUVColorSpace aYUVColorSpace, ColorRange aC
     case YUVColorSpace::BT709:
         return aColorRange == ColorRange::LIMITED ? kBT709NarrowYCbCrToRGB_RowMajor
                                                   : kBT709FullYCbCrToRGB_RowMajor;
+    case YUVColorSpace::BT2020:
+        return aColorRange == ColorRange::LIMITED ? kBT2020NarrowYCbCrToRGB_RowMajor
+                                                  : kBT2020FullYCbCrToRGB_RowMajor;
     case YUVColorSpace::IDENTITY:
       return kIdentityNarrowYCbCrToRGB_RowMajor;
     default:
@@ -1143,6 +1156,8 @@ gfxUtils::YuvToRgbMatrix4x4ColumnMajor(YUVColorSpace aYUVColorSpace, ColorRange 
   static const float rec601Full[16] = X(kBT601FullYCbCrToRGB_RowMajor);
   static const float rec709Narrow[16] = X(kBT709NarrowYCbCrToRGB_RowMajor);
   static const float rec709Full[16] = X(kBT709FullYCbCrToRGB_RowMajor);
+  static const float rec2020Narrow[16] = X(kBT2020NarrowYCbCrToRGB_RowMajor);
+  static const float rec2020Full[16] = X(kBT2020FullYCbCrToRGB_RowMajor);
   static const float identity[16] = X(kIdentityNarrowYCbCrToRGB_RowMajor);
 
 #undef X
@@ -1152,6 +1167,8 @@ gfxUtils::YuvToRgbMatrix4x4ColumnMajor(YUVColorSpace aYUVColorSpace, ColorRange 
       return aColorRange == ColorRange::LIMITED ? rec601Narrow : rec601Full;
     case YUVColorSpace::BT709:
       return aColorRange == ColorRange::LIMITED ? rec709Narrow : rec709Full;
+    case YUVColorSpace::BT2020:
+      return aColorRange == ColorRange::LIMITED ? rec2020Narrow : rec2020Full;
     case YUVColorSpace::IDENTITY:
       return identity;
     default:
