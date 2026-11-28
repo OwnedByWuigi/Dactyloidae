@@ -102,9 +102,7 @@ ImageClient::CreateTextureClientForImage(Image* aImage, KnowsCompositor* aForwar
     if (!data) {
       return nullptr;
     }
-    texture = TextureClient::CreateForYCbCr(aForwarder,
-                                            data->mYSize, data->mCbCrSize, data->mStereoMode,
-                                            data->mYUVColorSpace, data->mColorRange,
+    texture = TextureClient::CreateForYCbCr(aForwarder, *data,
                                             TextureFlags::DEFAULT);
     if (!texture) {
       return nullptr;

@@ -493,6 +493,37 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
     b.mPlanes[2].mData = convertedV;
     b.mPlanes[0].mStride = width;
     b.mPlanes[1].mStride = b.mPlanes[2].mStride = chromaWidth;
+    b.mBitDepth = 10;
+    b.mHighBitDepthPlanes[0] = native10Bit->Elements();
+    b.mHighBitDepthPlanes[1] = native10Bit->Elements() + nativeOffsets[1];
+    b.mHighBitDepthPlanes[2] = native10Bit->Elements() + nativeOffsets[2];
+    b.mHighBitDepthStrides[0] = nativeStrides[0];
+    b.mHighBitDepthStrides[1] = b.mHighBitDepthStrides[2] = nativeStrides[1];
+  }
+#endif
+
+#if LIBAV_VER >= 57
+  b.mColorPrimaries = mFrame->color_primaries;
+  b.mTransferCharacteristics = mFrame->color_trc;
+  b.mMatrixCoefficients = mFrame->colorspace;
+#endif
+#if LIBAVCODEC_VERSION_MAJOR >= 58
+  AVFrameSideData* masteringSideData = mLib->av_frame_get_side_data
+    ? mLib->av_frame_get_side_data(mFrame,
+        AV_FRAME_DATA_MASTERING_DISPLAY_METADATA)
+    : nullptr;
+  if (masteringSideData && masteringSideData->data && masteringSideData->size > 0) {
+    b.mMasteringDisplay = masteringSideData->data;
+    b.mMasteringDisplaySize = masteringSideData->size;
+  }
+  AVFrameSideData* contentLightSideData = mLib->av_frame_get_side_data
+    ? mLib->av_frame_get_side_data(mFrame,
+        AV_FRAME_DATA_CONTENT_LIGHT_LEVEL)
+    : nullptr;
+  if (contentLightSideData && contentLightSideData->data &&
+      contentLightSideData->size > 0) {
+    b.mContentLightLevel = contentLightSideData->data;
+    b.mContentLightLevelSize = contentLightSideData->size;
   }
 #endif
 
@@ -536,28 +567,6 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
     default:
       v->mHDRMetadata.mBitDepth = 8;
       break;
-  }
-#endif
-
-#if LIBAVCODEC_VERSION_MAJOR >= 57
-  if (native10Bit) {
-    v->mHDRMetadata.mHighBitDepthData = native10Bit;
-    const uint32_t width = mFrame->width;
-    const uint32_t height = mFrame->height;
-    const uint32_t chromaWidth = (width + 1) / 2;
-    const uint32_t chromaHeight = (height + 1) / 2;
-    const uint32_t ySize = width * sizeof(uint16_t) * height;
-    const uint32_t chromaSize = chromaWidth * sizeof(uint16_t) * chromaHeight;
-    const uint32_t offsets[3] = { 0, ySize, ySize + chromaSize };
-    const uint32_t widths[3] = { width, chromaWidth, chromaWidth };
-    const uint32_t heights[3] = { height, chromaHeight, chromaHeight };
-    for (uint32_t plane = 0; plane < 3; ++plane) {
-      v->mHDRMetadata.mHighBitDepthPlanes[plane].mOffset = offsets[plane];
-      v->mHDRMetadata.mHighBitDepthPlanes[plane].mWidth = widths[plane];
-      v->mHDRMetadata.mHighBitDepthPlanes[plane].mHeight = heights[plane];
-      v->mHDRMetadata.mHighBitDepthPlanes[plane].mStride =
-        widths[plane] * sizeof(uint16_t);
-    }
   }
 #endif
 

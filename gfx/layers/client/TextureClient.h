@@ -157,10 +157,10 @@ struct MappedTextureData
 
 struct MappedYCbCrChannelData
 {
-  uint8_t* data;
+  uint8_t* data = nullptr;
   gfx::IntSize size;
-  int32_t stride;
-  int32_t skip;
+  int32_t stride = 0;
+  int32_t skip = 0;
 
   bool CopyInto(MappedYCbCrChannelData& aDst);
 };
@@ -169,6 +169,15 @@ struct MappedYCbCrTextureData {
   MappedYCbCrChannelData y;
   MappedYCbCrChannelData cb;
   MappedYCbCrChannelData cr;
+  MappedYCbCrChannelData yHighBitDepth;
+  MappedYCbCrChannelData cbHighBitDepth;
+  MappedYCbCrChannelData crHighBitDepth;
+  MappedYCbCrChannelData masteringDisplay;
+  MappedYCbCrChannelData contentLightLevel;
+  uint8_t bitDepth = 8;
+  uint16_t colorPrimaries = 2;
+  uint16_t transferCharacteristics = 2;
+  uint16_t matrixCoefficients = 2;
   // Sad but because of how SharedPlanarYCbCrData is used we have to expose this for now.
   uint8_t* metadata;
   StereoMode stereoMode;
@@ -177,7 +186,15 @@ struct MappedYCbCrTextureData {
   {
     return y.CopyInto(aDst.y)
         && cb.CopyInto(aDst.cb)
-        && cr.CopyInto(aDst.cr);
+        && cr.CopyInto(aDst.cr)
+        && (bitDepth <= 8 ||
+            (yHighBitDepth.CopyInto(aDst.yHighBitDepth) &&
+             cbHighBitDepth.CopyInto(aDst.cbHighBitDepth) &&
+             crHighBitDepth.CopyInto(aDst.crHighBitDepth)))
+        && (masteringDisplay.size.IsEmpty() ||
+            masteringDisplay.CopyInto(aDst.masteringDisplay))
+        && (contentLightLevel.size.IsEmpty() ||
+            contentLightLevel.CopyInto(aDst.contentLightLevel));
   }
 };
 
@@ -361,6 +378,11 @@ public:
                  StereoMode aStereoMode,
                  YUVColorSpace aYUVColorSpace,
                  ColorRange aColorRange,
+                 TextureFlags aTextureFlags);
+
+  static already_AddRefed<TextureClient>
+  CreateForYCbCr(KnowsCompositor* aAllocator,
+                 const PlanarYCbCrData& aData,
                  TextureFlags aTextureFlags);
 
   // Creates and allocates a TextureClient (can be accessed through raw

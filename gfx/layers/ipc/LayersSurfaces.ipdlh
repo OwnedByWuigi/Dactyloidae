@@ -107,6 +107,19 @@ struct YCbCrDescriptor {
   YUVColorSpace yUVColorSpace;
   ColorRange colorRange;
   bool hasIntermediateBuffer;
+  uint8_t bitDepth;
+  uint32_t yHighBitDepthOffset;
+  uint32_t cbHighBitDepthOffset;
+  uint32_t crHighBitDepthOffset;
+  uint32_t yHighBitDepthStride;
+  uint32_t cbCrHighBitDepthStride;
+  uint16_t colorPrimaries;
+  uint16_t transferCharacteristics;
+  uint16_t matrixCoefficients;
+  uint32_t masteringDisplayOffset;
+  uint32_t masteringDisplaySize;
+  uint32_t contentLightLevelOffset;
+  uint32_t contentLightLevelSize;
 };
 
 union BufferDescriptor {

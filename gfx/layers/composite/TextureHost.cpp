@@ -833,6 +833,72 @@ BufferTextureHost::GetColorRange() const
   return ColorRange::UNKNOWN;
 }
 
+uint8_t
+BufferTextureHost::GetBitDepth() const
+{
+  return mFormat == gfx::SurfaceFormat::YUV
+    ? mDescriptor.get_YCbCrDescriptor().bitDepth() : 8;
+}
+
+uint16_t
+BufferTextureHost::GetColorPrimaries() const
+{
+  return mFormat == gfx::SurfaceFormat::YUV
+    ? mDescriptor.get_YCbCrDescriptor().colorPrimaries() : 2;
+}
+
+uint16_t
+BufferTextureHost::GetTransferCharacteristics() const
+{
+  return mFormat == gfx::SurfaceFormat::YUV
+    ? mDescriptor.get_YCbCrDescriptor().transferCharacteristics() : 2;
+}
+
+uint16_t
+BufferTextureHost::GetMatrixCoefficients() const
+{
+  return mFormat == gfx::SurfaceFormat::YUV
+    ? mDescriptor.get_YCbCrDescriptor().matrixCoefficients() : 2;
+}
+
+const uint8_t*
+BufferTextureHost::GetMasteringDisplayMetadata()
+{
+  if (mFormat != gfx::SurfaceFormat::YUV ||
+      !mDescriptor.get_YCbCrDescriptor().masteringDisplaySize()) {
+    return nullptr;
+  }
+  uint8_t* buffer = GetBuffer();
+  return buffer ? buffer + mDescriptor.get_YCbCrDescriptor().masteringDisplayOffset()
+                : nullptr;
+}
+
+uint32_t
+BufferTextureHost::GetMasteringDisplayMetadataSize() const
+{
+  return mFormat == gfx::SurfaceFormat::YUV
+    ? mDescriptor.get_YCbCrDescriptor().masteringDisplaySize() : 0;
+}
+
+const uint8_t*
+BufferTextureHost::GetContentLightMetadata()
+{
+  if (mFormat != gfx::SurfaceFormat::YUV ||
+      !mDescriptor.get_YCbCrDescriptor().contentLightLevelSize()) {
+    return nullptr;
+  }
+  uint8_t* buffer = GetBuffer();
+  return buffer ? buffer + mDescriptor.get_YCbCrDescriptor().contentLightLevelOffset()
+                : nullptr;
+}
+
+uint32_t
+BufferTextureHost::GetContentLightMetadataSize() const
+{
+  return mFormat == gfx::SurfaceFormat::YUV
+    ? mDescriptor.get_YCbCrDescriptor().contentLightLevelSize() : 0;
+}
+
 bool
 BufferTextureHost::MaybeUpload(nsIntRegion *aRegion)
 {
@@ -883,7 +949,11 @@ BufferTextureHost::Upload(nsIntRegion *aRegion)
     // attached to a layer.
     return false;
   }
-  if (!mHasIntermediateBuffer && EnsureWrappingTextureSource()) {
+  const bool hasHighBitDepthYCbCr =
+    mFormat == gfx::SurfaceFormat::YUV &&
+    mDescriptor.get_YCbCrDescriptor().bitDepth() > 8;
+  if (!mHasIntermediateBuffer && !hasHighBitDepthYCbCr &&
+      EnsureWrappingTextureSource()) {
     return true;
   }
 
@@ -956,6 +1026,66 @@ BufferTextureHost::Upload(nsIntRegion *aRegion)
         !srcV->Update(tempCr)) {
       NS_WARNING("failed to update the DataTextureSource");
       return false;
+    }
+
+    if (desc.bitDepth() > 8) {
+      // Keep each native-depth plane available to HDR-aware compositor
+      // effects as an A8 texture containing the original little-endian bytes.
+      RefPtr<DataTextureSource> srcYHigh;
+      RefPtr<DataTextureSource> srcUHigh;
+      RefPtr<DataTextureSource> srcVHigh;
+      TextureSource* next = srcV->GetNextSibling();
+      if (next) {
+        srcYHigh = next->AsDataTextureSource();
+        if (srcYHigh) {
+          srcUHigh = srcYHigh->GetNextSibling()
+            ? srcYHigh->GetNextSibling()->AsDataTextureSource() : nullptr;
+        }
+        if (srcUHigh) {
+          srcVHigh = srcUHigh->GetNextSibling()
+            ? srcUHigh->GetNextSibling()->AsDataTextureSource() : nullptr;
+        }
+      }
+      if (!srcYHigh || !srcUHigh || !srcVHigh) {
+        srcYHigh = mCompositor->CreateDataTextureSource(
+          mFlags | TextureFlags::DISALLOW_BIGIMAGE);
+        srcUHigh = mCompositor->CreateDataTextureSource(
+          mFlags | TextureFlags::DISALLOW_BIGIMAGE);
+        srcVHigh = mCompositor->CreateDataTextureSource(
+          mFlags | TextureFlags::DISALLOW_BIGIMAGE);
+        if (!srcYHigh || !srcUHigh || !srcVHigh) {
+          return false;
+        }
+        srcV->SetNextSibling(srcYHigh);
+        srcYHigh->SetNextSibling(srcUHigh);
+        srcUHigh->SetNextSibling(srcVHigh);
+        srcYHigh->SetOwner(this);
+        srcUHigh->SetOwner(this);
+        srcVHigh->SetOwner(this);
+      }
+
+      const gfx::IntSize yHighSize(desc.ySize().width * 2,
+                                   desc.ySize().height);
+      const gfx::IntSize cHighSize(desc.cbCrSize().width * 2,
+                                   desc.cbCrSize().height);
+      RefPtr<gfx::DataSourceSurface> tempYHigh =
+        gfx::Factory::CreateWrappingDataSourceSurface(
+          buf + desc.yHighBitDepthOffset(), desc.yHighBitDepthStride(),
+          yHighSize, gfx::SurfaceFormat::A8);
+      RefPtr<gfx::DataSourceSurface> tempUHigh =
+        gfx::Factory::CreateWrappingDataSourceSurface(
+          buf + desc.cbHighBitDepthOffset(), desc.cbCrHighBitDepthStride(),
+          cHighSize, gfx::SurfaceFormat::A8);
+      RefPtr<gfx::DataSourceSurface> tempVHigh =
+        gfx::Factory::CreateWrappingDataSourceSurface(
+          buf + desc.crHighBitDepthOffset(), desc.cbCrHighBitDepthStride(),
+          cHighSize, gfx::SurfaceFormat::A8);
+      if (!tempYHigh || !tempUHigh || !tempVHigh ||
+          !srcYHigh->Update(tempYHigh) || !srcUHigh->Update(tempUHigh) ||
+          !srcVHigh->Update(tempVHigh)) {
+        NS_WARNING("failed to upload native-depth YCbCr planes");
+        return false;
+      }
     }
   } else {
     // non-YCbCr case

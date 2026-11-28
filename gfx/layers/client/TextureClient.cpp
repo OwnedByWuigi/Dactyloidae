@@ -9,6 +9,7 @@
 #include "gfx2DGlue.h"
 #include "gfxPlatform.h"                // for gfxPlatform
 #include "mozilla/Atomics.h"
+#include "mozilla/CheckedInt.h"
 #include "mozilla/ipc/SharedMemory.h"   // for SharedMemory, etc
 #include "mozilla/layers/CompositableForwarder.h"
 #include "mozilla/layers/ISurfaceAllocator.h"
@@ -1239,6 +1240,81 @@ TextureClient::CreateForYCbCr(KnowsCompositor* aAllocator,
                                       aAllocator->GetTextureForwarder());
 }
 
+already_AddRefed<TextureClient>
+TextureClient::CreateForYCbCr(KnowsCompositor* aAllocator,
+                              const PlanarYCbCrData& aData,
+                              TextureFlags aTextureFlags)
+{
+  if (aData.mBitDepth <= 8 && !aData.mMasteringDisplaySize &&
+      !aData.mContentLightLevelSize) {
+    return CreateForYCbCr(aAllocator, aData.mYSize, aData.mCbCrSize,
+                          aData.mStereoMode, aData.mYUVColorSpace,
+                          aData.mColorRange, aTextureFlags);
+  }
+  if (!aAllocator || !aAllocator->GetLayersIPCActor()->IPCOpen() ||
+      !gfx::Factory::AllowedSurfaceSize(aData.mYSize) ||
+      !gfx::Factory::AllowedSurfaceSize(aData.mCbCrSize) ||
+      (aData.mBitDepth > 8 &&
+       (!aData.mYHighBitDepthChannel || !aData.mCbHighBitDepthChannel ||
+        !aData.mCrHighBitDepthChannel)) ||
+      (aData.mMasteringDisplaySize && !aData.mMasteringDisplay) ||
+      (aData.mContentLightLevelSize && !aData.mContentLightLevel)) {
+    return nullptr;
+  }
+
+  uint32_t yOffset, cbOffset, crOffset;
+  ImageDataSerializer::ComputeYCbCrOffsets(aData.mYSize.width,
+                                            aData.mYSize.height,
+                                            aData.mCbCrSize.width,
+                                            aData.mCbCrSize.height,
+                                            yOffset, cbOffset, crOffset);
+  const CheckedUint32 baseSize =
+    ImageDataSerializer::ComputeYCbCrBufferSize(aData.mYSize,
+                                                 aData.mCbCrSize);
+  const CheckedUint32 y10Size = aData.mBitDepth > 8
+    ? CheckedUint32(aData.mYHighBitDepthStride) * aData.mYSize.height
+    : CheckedUint32(0);
+  const CheckedUint32 c10Size = aData.mBitDepth > 8
+    ? CheckedUint32(aData.mCbCrHighBitDepthStride) * aData.mCbCrSize.height
+    : CheckedUint32(0);
+  const CheckedUint32 totalSize = baseSize + y10Size + c10Size * 2 +
+    aData.mMasteringDisplaySize + aData.mContentLightLevelSize;
+  if (!baseSize.isValid() || !y10Size.isValid() || !c10Size.isValid() ||
+      (aData.mBitDepth > 8 &&
+       (aData.mYHighBitDepthStride < aData.mYSize.width * 2 ||
+        aData.mCbCrHighBitDepthStride < aData.mCbCrSize.width * 2)) ||
+      !totalSize.isValid() || totalSize.value() > INT32_MAX) {
+    return nullptr;
+  }
+
+  BufferTextureData* textureData =
+    BufferTextureData::CreateForYCbCrWithBufferSize(
+      aAllocator, totalSize.value(), aData.mYUVColorSpace,
+      aData.mColorRange, aTextureFlags);
+  if (!textureData) {
+    return nullptr;
+  }
+  const uint32_t y10Offset = baseSize.value();
+  const uint32_t cb10Offset = y10Offset + y10Size.value();
+  const uint32_t cr10Offset = cb10Offset + c10Size.value();
+  const uint32_t masteringOffset = cr10Offset + c10Size.value();
+  const uint32_t contentLightOffset = masteringOffset +
+    aData.mMasteringDisplaySize;
+  const bool hasIntermediateBuffer = ComputeHasIntermediateBuffer(
+    gfx::SurfaceFormat::YUV, aAllocator->GetCompositorBackendType());
+  textureData->SetDesciptor(YCbCrDescriptor(
+    aData.mYSize, aData.mCbCrSize, yOffset, cbOffset, crOffset,
+    aData.mStereoMode, aData.mYUVColorSpace, aData.mColorRange,
+    hasIntermediateBuffer, aData.mBitDepth, y10Offset, cb10Offset,
+    cr10Offset, aData.mYHighBitDepthStride, aData.mCbCrHighBitDepthStride,
+    aData.mColorPrimaries, aData.mTransferCharacteristics,
+    aData.mMatrixCoefficients, masteringOffset,
+    aData.mMasteringDisplaySize, contentLightOffset,
+    aData.mContentLightLevelSize));
+  return MakeAndAddRef<TextureClient>(textureData, aTextureFlags,
+                                      aAllocator->GetTextureForwarder());
+}
+
 // static
 already_AddRefed<TextureClient>
 TextureClient::CreateForYCbCrWithBufferSize(KnowsCompositor* aAllocator,
@@ -1632,6 +1708,33 @@ UpdateYCbCrTextureClient(TextureClient* aTexture, const PlanarYCbCrData& aData)
   srcData.cr.stride = aData.mCbCrStride;
   srcData.cr.skip = aData.mCrSkip;
   srcData.metadata = nullptr;
+  srcData.bitDepth = aData.mBitDepth;
+  srcData.colorPrimaries = aData.mColorPrimaries;
+  srcData.transferCharacteristics = aData.mTransferCharacteristics;
+  srcData.matrixCoefficients = aData.mMatrixCoefficients;
+  if (aData.mBitDepth > 8) {
+    srcData.yHighBitDepth.data = aData.mYHighBitDepthChannel;
+    srcData.yHighBitDepth.size = gfx::IntSize(aData.mYSize.width * 2,
+                                               aData.mYSize.height);
+    srcData.yHighBitDepth.stride = aData.mYHighBitDepthStride;
+    srcData.cbHighBitDepth.data = aData.mCbHighBitDepthChannel;
+    srcData.cbHighBitDepth.size = gfx::IntSize(aData.mCbCrSize.width * 2,
+                                                aData.mCbCrSize.height);
+    srcData.cbHighBitDepth.stride = aData.mCbCrHighBitDepthStride;
+    srcData.crHighBitDepth.data = aData.mCrHighBitDepthChannel;
+    srcData.crHighBitDepth.size = srcData.cbHighBitDepth.size;
+    srcData.crHighBitDepth.stride = aData.mCbCrHighBitDepthStride;
+  }
+  if (aData.mMasteringDisplaySize) {
+    srcData.masteringDisplay.data = const_cast<uint8_t*>(aData.mMasteringDisplay);
+    srcData.masteringDisplay.size = gfx::IntSize(aData.mMasteringDisplaySize, 1);
+    srcData.masteringDisplay.stride = aData.mMasteringDisplaySize;
+  }
+  if (aData.mContentLightLevelSize) {
+    srcData.contentLightLevel.data = const_cast<uint8_t*>(aData.mContentLightLevel);
+    srcData.contentLightLevel.size = gfx::IntSize(aData.mContentLightLevelSize, 1);
+    srcData.contentLightLevel.stride = aData.mContentLightLevelSize;
+  }
 
   if (!srcData.CopyInto(mapped)) {
     NS_WARNING("Failed to copy image data!");

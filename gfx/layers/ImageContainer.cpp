@@ -504,10 +504,24 @@ RecyclingPlanarYCbCrImage::CopyData(const Data& aData)
   // Use uint32_t throughout to match AllocateBuffer's param and mBufferSize
   const auto checkedSize =
     CheckedInt<uint32_t>(aData.mCbCrStride) * aData.mCbCrSize.height * 2 +
-    CheckedInt<uint32_t>(aData.mYStride) * aData.mYSize.height;
+    CheckedInt<uint32_t>(aData.mYStride) * aData.mYSize.height +
+    CheckedInt<uint32_t>(aData.mYHighBitDepthStride) * aData.mYSize.height +
+    CheckedInt<uint32_t>(aData.mCbCrHighBitDepthStride) * aData.mCbCrSize.height * 2 +
+    aData.mMasteringDisplaySize + aData.mContentLightLevelSize;
 
   if (!checkedSize.isValid())
     return false;
+
+  if (aData.mBitDepth > 8 &&
+      (!aData.mYHighBitDepthChannel || !aData.mCbHighBitDepthChannel ||
+       !aData.mCrHighBitDepthChannel || aData.mYSkip || aData.mCbSkip ||
+       aData.mCrSkip)) {
+    return false;
+  }
+  if ((aData.mMasteringDisplaySize && !aData.mMasteringDisplay) ||
+      (aData.mContentLightLevelSize && !aData.mContentLightLevel)) {
+    return false;
+  }
 
   const auto size = checkedSize.value();
 
@@ -531,6 +545,42 @@ RecyclingPlanarYCbCrImage::CopyData(const Data& aData)
             aData.mCbCrSize, aData.mCbCrStride, aData.mCbSkip);
   CopyPlane(mData.mCrChannel, aData.mCrChannel,
             aData.mCbCrSize, aData.mCbCrStride, aData.mCrSkip);
+
+  uint8_t* extraData = mBuffer.get() +
+    aData.mYStride * aData.mYSize.height +
+    aData.mCbCrStride * aData.mCbCrSize.height * 2;
+  if (aData.mBitDepth > 8) {
+    mData.mYHighBitDepthChannel = extraData;
+    for (int32_t row = 0; row < aData.mYSize.height; ++row) {
+      memcpy(extraData + row * aData.mYHighBitDepthStride,
+             aData.mYHighBitDepthChannel + row * aData.mYHighBitDepthStride,
+             aData.mYHighBitDepthStride);
+    }
+    extraData += aData.mYHighBitDepthStride * aData.mYSize.height;
+    mData.mCbHighBitDepthChannel = extraData;
+    for (int32_t row = 0; row < aData.mCbCrSize.height; ++row) {
+      memcpy(extraData + row * aData.mCbCrHighBitDepthStride,
+             aData.mCbHighBitDepthChannel + row * aData.mCbCrHighBitDepthStride,
+             aData.mCbCrHighBitDepthStride);
+    }
+    extraData += aData.mCbCrHighBitDepthStride * aData.mCbCrSize.height;
+    mData.mCrHighBitDepthChannel = extraData;
+    for (int32_t row = 0; row < aData.mCbCrSize.height; ++row) {
+      memcpy(extraData + row * aData.mCbCrHighBitDepthStride,
+             aData.mCrHighBitDepthChannel + row * aData.mCbCrHighBitDepthStride,
+             aData.mCbCrHighBitDepthStride);
+    }
+    extraData += aData.mCbCrHighBitDepthStride * aData.mCbCrSize.height;
+  }
+  if (aData.mMasteringDisplaySize) {
+    mData.mMasteringDisplay = extraData;
+    memcpy(extraData, aData.mMasteringDisplay, aData.mMasteringDisplaySize);
+    extraData += aData.mMasteringDisplaySize;
+  }
+  if (aData.mContentLightLevelSize) {
+    mData.mContentLightLevel = extraData;
+    memcpy(extraData, aData.mContentLightLevel, aData.mContentLightLevelSize);
+  }
 
   mSize = aData.mPicSize;
   mOrigin = gfx::IntPoint(aData.mPicX, aData.mPicY);

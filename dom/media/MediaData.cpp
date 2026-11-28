@@ -164,9 +164,6 @@ VideoData::SizeOfIncludingThis(MallocSizeOf aMallocSizeOf) const
   size_t size = aMallocSizeOf(this);
   size += mHDRMetadata.mMasteringDisplay.Length();
   size += mHDRMetadata.mContentLightLevel.Length();
-  if (mHDRMetadata.mHighBitDepthData) {
-    size += mHDRMetadata.mHighBitDepthData->Length();
-  }
 
   // Currently only PLANAR_YCBCR has a well defined function for determining
   // it's size, so reporting is limited to that type.
@@ -259,6 +256,19 @@ ConstructPlanarYCbCrData(const VideoInfo& aInfo,
   data.mStereoMode = aInfo.mStereoMode;
   data.mYUVColorSpace = aBuffer.mYUVColorSpace;
   data.mColorRange = aBuffer.mColorRange;
+  data.mBitDepth = aBuffer.mBitDepth;
+  data.mYHighBitDepthChannel = aBuffer.mHighBitDepthPlanes[0];
+  data.mCbHighBitDepthChannel = aBuffer.mHighBitDepthPlanes[1];
+  data.mCrHighBitDepthChannel = aBuffer.mHighBitDepthPlanes[2];
+  data.mYHighBitDepthStride = aBuffer.mHighBitDepthStrides[0];
+  data.mCbCrHighBitDepthStride = aBuffer.mHighBitDepthStrides[1];
+  data.mColorPrimaries = aBuffer.mColorPrimaries;
+  data.mTransferCharacteristics = aBuffer.mTransferCharacteristics;
+  data.mMatrixCoefficients = aBuffer.mMatrixCoefficients;
+  data.mMasteringDisplay = aBuffer.mMasteringDisplay;
+  data.mMasteringDisplaySize = aBuffer.mMasteringDisplaySize;
+  data.mContentLightLevel = aBuffer.mContentLightLevel;
+  data.mContentLightLevelSize = aBuffer.mContentLightLevelSize;
   return data;
 }
 
@@ -326,6 +336,7 @@ VideoData::CreateAndCopyData(const VideoInfo& aInfo,
   // We disable this code path on Windows 7 due to intermittent crashes with old drivers.
   // See Mozilla bug 1405110.
   if (IsWin8OrLater() && !XRE_IsParentProcess() &&
+      aBuffer.mBitDepth <= 8 &&
       aAllocator && aAllocator->GetCompositorBackendType()
                     == layers::LayersBackend::LAYERS_D3D11) {
     RefPtr<layers::D3D11YCbCrImage> d3d11Image = new layers::D3D11YCbCrImage();

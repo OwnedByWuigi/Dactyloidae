@@ -686,6 +686,23 @@ struct PlanarYCbCrData {
   YUVColorSpace mYUVColorSpace;
   ColorRange mColorRange;
 
+  // Optional native-depth planes and HDR metadata. The existing channels
+  // above remain the 8-bit compatibility image; these fields preserve the
+  // decoder's original samples for HDR-aware compositor paths.
+  uint8_t mBitDepth;
+  uint8_t* mYHighBitDepthChannel;
+  uint8_t* mCbHighBitDepthChannel;
+  uint8_t* mCrHighBitDepthChannel;
+  int32_t mYHighBitDepthStride;
+  int32_t mCbCrHighBitDepthStride;
+  uint16_t mColorPrimaries;
+  uint16_t mTransferCharacteristics;
+  uint16_t mMatrixCoefficients;
+  const uint8_t* mMasteringDisplay;
+  uint32_t mMasteringDisplaySize;
+  const uint8_t* mContentLightLevel;
+  uint32_t mContentLightLevelSize;
+
   gfx::IntRect GetPictureRect() const {
     return gfx::IntRect(mPicX, mPicY,
                      mPicSize.width,
@@ -698,6 +715,12 @@ struct PlanarYCbCrData {
     , mCbCrStride(0), mCbCrSize(0, 0) , mCbSkip(0), mCrSkip(0)
     , mPicX(0), mPicY(0), mPicSize(0, 0), mStereoMode(StereoMode::MONO)
     , mYUVColorSpace(YUVColorSpace::BT601), mColorRange(ColorRange::LIMITED)
+    , mBitDepth(8), mYHighBitDepthChannel(nullptr)
+    , mCbHighBitDepthChannel(nullptr), mCrHighBitDepthChannel(nullptr)
+    , mYHighBitDepthStride(0), mCbCrHighBitDepthStride(0)
+    , mColorPrimaries(2), mTransferCharacteristics(2), mMatrixCoefficients(2)
+    , mMasteringDisplay(nullptr), mMasteringDisplaySize(0)
+    , mContentLightLevel(nullptr), mContentLightLevelSize(0)
   {}
 };
 

@@ -9,6 +9,7 @@
 #include "gfx2DGlue.h"                  // for Moz2D transition helpers
 #include "ISurfaceAllocator.h"          // for ISurfaceAllocator, etc
 #include "mozilla/Assertions.h"         // for MOZ_ASSERT, etc
+#include "mozilla/CheckedInt.h"
 #include "mozilla/gfx/Types.h"          // for SurfaceFormat::SurfaceFormat::YUV
 #include "mozilla/ipc/SharedMemory.h"   // for SharedMemory, etc
 #include "mozilla/layers/ImageClient.h"  // for ImageClient
@@ -167,7 +168,8 @@ SharedPlanarYCbCrImage::AdoptData(const Data &aData)
   static_cast<BufferTextureData*>(mTextureClient->GetInternalData())->SetDesciptor(
     YCbCrDescriptor(aData.mYSize, aData.mCbCrSize, yOffset, cbOffset, crOffset,
                     aData.mStereoMode, aData.mYUVColorSpace, aData.mColorRange,
-                    hasIntermediateBuffer)
+                    hasIntermediateBuffer, 8, 0, 0, 0, 0, 0, 2, 2, 2,
+                    0, 0, 0, 0)
   );
 
   return true;
@@ -185,14 +187,76 @@ SharedPlanarYCbCrImage::Allocate(PlanarYCbCrData& aData)
              "This image already has allocated data");
   static const uint32_t MAX_POOLED_VIDEO_COUNT = 5;
 
-  if (!mCompositable->HasTextureClientRecycler()) {
-    // Initialize TextureClientRecycler
-    mCompositable->GetTextureClientRecycler()->SetMaxPoolSize(MAX_POOLED_VIDEO_COUNT);
-  }
+  if (aData.mBitDepth > 8 || aData.mMasteringDisplaySize ||
+      aData.mContentLightLevelSize) {
+    if ((aData.mBitDepth > 8 &&
+         (!aData.mYHighBitDepthChannel || !aData.mCbHighBitDepthChannel ||
+          !aData.mCrHighBitDepthChannel ||
+          aData.mYHighBitDepthStride < aData.mYSize.width * 2 ||
+          aData.mCbCrHighBitDepthStride < aData.mCbCrSize.width * 2)) ||
+        (aData.mMasteringDisplaySize && !aData.mMasteringDisplay) ||
+        (aData.mContentLightLevelSize && !aData.mContentLightLevel)) {
+      return false;
+    }
+    uint32_t yOffset, cbOffset, crOffset;
+    ImageDataSerializer::ComputeYCbCrOffsets(aData.mYSize.width,
+                                              aData.mYSize.height,
+                                              aData.mCbCrSize.width,
+                                              aData.mCbCrSize.height,
+                                              yOffset, cbOffset, crOffset);
+    const CheckedUint32 baseSize =
+      ImageDataSerializer::ComputeYCbCrBufferSize(aData.mYSize,
+                                                   aData.mCbCrSize);
+    const CheckedUint32 y10Size = aData.mBitDepth > 8
+      ? CheckedUint32(aData.mYHighBitDepthStride) * aData.mYSize.height
+      : CheckedUint32(0);
+    const CheckedUint32 c10Size = aData.mBitDepth > 8
+      ? CheckedUint32(aData.mCbCrHighBitDepthStride) * aData.mCbCrSize.height
+      : CheckedUint32(0);
+    const CheckedUint32 size = baseSize + y10Size + c10Size * 2 +
+      aData.mMasteringDisplaySize + aData.mContentLightLevelSize;
+    if (!baseSize.isValid() || !y10Size.isValid() || !c10Size.isValid() ||
+        !size.isValid() || size.value() > INT32_MAX) {
+      return false;
+    }
 
-  {
-    YCbCrTextureClientAllocationHelper helper(aData, mCompositable->GetTextureFlags());
-    mTextureClient = mCompositable->GetTextureClientRecycler()->CreateOrRecycle(helper);
+    mTextureClient = TextureClient::CreateForYCbCrWithBufferSize(
+      mCompositable->GetForwarder(), size.value(), aData.mYUVColorSpace,
+      aData.mColorRange, mCompositable->GetTextureFlags());
+    if (!mTextureClient) {
+      return false;
+    }
+
+    const uint32_t y10Offset = baseSize.value();
+    const uint32_t cb10Offset = y10Offset + y10Size.value();
+    const uint32_t cr10Offset = cb10Offset + c10Size.value();
+    const uint32_t masteringOffset = cr10Offset + c10Size.value();
+    const uint32_t contentLightOffset = masteringOffset +
+      aData.mMasteringDisplaySize;
+    auto fwd = mCompositable->GetForwarder();
+    const bool hasIntermediateBuffer =
+      ComputeHasIntermediateBuffer(gfx::SurfaceFormat::YUV,
+                                   fwd->GetCompositorBackendType());
+    static_cast<BufferTextureData*>(mTextureClient->GetInternalData())
+      ->SetDesciptor(YCbCrDescriptor(
+        aData.mYSize, aData.mCbCrSize, yOffset, cbOffset, crOffset,
+        aData.mStereoMode, aData.mYUVColorSpace, aData.mColorRange,
+        hasIntermediateBuffer, aData.mBitDepth, y10Offset, cb10Offset,
+        cr10Offset, aData.mYHighBitDepthStride,
+        aData.mCbCrHighBitDepthStride, aData.mColorPrimaries,
+        aData.mTransferCharacteristics, aData.mMatrixCoefficients,
+        masteringOffset, aData.mMasteringDisplaySize, contentLightOffset,
+        aData.mContentLightLevelSize));
+  } else {
+    if (!mCompositable->HasTextureClientRecycler()) {
+      // Initialize TextureClientRecycler
+      mCompositable->GetTextureClientRecycler()->SetMaxPoolSize(MAX_POOLED_VIDEO_COUNT);
+    }
+
+    {
+      YCbCrTextureClientAllocationHelper helper(aData, mCompositable->GetTextureFlags());
+      mTextureClient = mCompositable->GetTextureClientRecycler()->CreateOrRecycle(helper);
+    }
   }
 
   if (!mTextureClient) {
@@ -225,6 +289,10 @@ SharedPlanarYCbCrImage::Allocate(PlanarYCbCrData& aData)
   mData.mStereoMode = aData.mStereoMode;
   mData.mYUVColorSpace = aData.mYUVColorSpace;
   mData.mColorRange = aData.mColorRange;
+  mData.mBitDepth = aData.mBitDepth;
+  mData.mColorPrimaries = aData.mColorPrimaries;
+  mData.mTransferCharacteristics = aData.mTransferCharacteristics;
+  mData.mMatrixCoefficients = aData.mMatrixCoefficients;
   // those members are not always equal to aData's, due to potentially different
   // packing.
   mData.mYSkip = 0;
@@ -232,11 +300,32 @@ SharedPlanarYCbCrImage::Allocate(PlanarYCbCrData& aData)
   mData.mCrSkip = 0;
   mData.mYStride = mData.mYSize.width;
   mData.mCbCrStride = mData.mCbCrSize.width;
+  if (mData.mBitDepth > 8) {
+    mData.mYHighBitDepthChannel = mapped.yHighBitDepth.data;
+    mData.mCbHighBitDepthChannel = mapped.cbHighBitDepth.data;
+    mData.mCrHighBitDepthChannel = mapped.crHighBitDepth.data;
+    mData.mYHighBitDepthStride = mapped.yHighBitDepth.stride;
+    mData.mCbCrHighBitDepthStride = mapped.cbHighBitDepth.stride;
+  }
+  if (mapped.masteringDisplay.data) {
+    mData.mMasteringDisplay = mapped.masteringDisplay.data;
+    mData.mMasteringDisplaySize = mapped.masteringDisplay.size.width;
+  }
+  if (mapped.contentLightLevel.data) {
+    mData.mContentLightLevel = mapped.contentLightLevel.data;
+    mData.mContentLightLevelSize = mapped.contentLightLevel.size.width;
+  }
 
   // do not set mBuffer like in PlanarYCbCrImage because the later
   // will try to manage this memory without knowing it belongs to a
   // shmem.
-  mBufferSize = ImageDataSerializer::ComputeYCbCrBufferSize(mData.mYSize, mData.mCbCrSize);
+  mBufferSize = ImageDataSerializer::ComputeYCbCrBufferSize(mData.mYSize,
+                                                             mData.mCbCrSize);
+  if (mData.mBitDepth > 8) {
+    mBufferSize += mData.mYHighBitDepthStride * mData.mYSize.height +
+      2 * mData.mCbCrHighBitDepthStride * mData.mCbCrSize.height;
+  }
+  mBufferSize += mData.mMasteringDisplaySize + mData.mContentLightLevelSize;
   mSize = mData.mPicSize;
   mOrigin = gfx::IntPoint(aData.mPicX, aData.mPicY);
 

@@ -159,16 +159,49 @@ struct EffectRGB : public TexturedEffect
 struct EffectYCbCr : public TexturedEffect
 {
   EffectYCbCr(TextureSource *aSource, YUVColorSpace aYUVColorSpace, ColorRange aColorRange,
-              gfx::SamplingFilter aSamplingFilter)
+              gfx::SamplingFilter aSamplingFilter,
+              uint8_t aBitDepth = 8,
+              uint16_t aColorPrimaries = 2,
+              uint16_t aTransferCharacteristics = 2,
+              uint16_t aMatrixCoefficients = 2,
+              TextureSource* aYHighBitDepth = nullptr,
+              TextureSource* aCbHighBitDepth = nullptr,
+              TextureSource* aCrHighBitDepth = nullptr,
+              const uint8_t* aMasteringDisplay = nullptr,
+              uint32_t aMasteringDisplaySize = 0,
+              const uint8_t* aContentLightLevel = nullptr,
+              uint32_t aContentLightLevelSize = 0)
     : TexturedEffect(EffectTypes::YCBCR, aSource, false, aSamplingFilter)
     , mYUVColorSpace(aYUVColorSpace)
     , mColorRange(aColorRange)
+    , mBitDepth(aBitDepth)
+    , mColorPrimaries(aColorPrimaries)
+    , mTransferCharacteristics(aTransferCharacteristics)
+    , mMatrixCoefficients(aMatrixCoefficients)
+    , mYHighBitDepth(aYHighBitDepth)
+    , mCbHighBitDepth(aCbHighBitDepth)
+    , mCrHighBitDepth(aCrHighBitDepth)
+    , mMasteringDisplay(aMasteringDisplay)
+    , mMasteringDisplaySize(aMasteringDisplaySize)
+    , mContentLightLevel(aContentLightLevel)
+    , mContentLightLevelSize(aContentLightLevelSize)
   {}
 
   virtual const char* Name() { return "EffectYCbCr"; }
 
   YUVColorSpace mYUVColorSpace;
   ColorRange mColorRange;
+  uint8_t mBitDepth;
+  uint16_t mColorPrimaries;
+  uint16_t mTransferCharacteristics;
+  uint16_t mMatrixCoefficients;
+  TextureSource* mYHighBitDepth;
+  TextureSource* mCbHighBitDepth;
+  TextureSource* mCrHighBitDepth;
+  const uint8_t* mMasteringDisplay;
+  uint32_t mMasteringDisplaySize;
+  const uint8_t* mContentLightLevel;
+  uint32_t mContentLightLevelSize;
 };
 
 struct EffectNV12 : public TexturedEffect
@@ -276,7 +309,17 @@ CreateTexturedEffect(TextureHost* aHost,
     MOZ_ASSERT(aHost->GetYUVColorSpace() != YUVColorSpace::UNKNOWN);
     MOZ_ASSERT(aHost->GetColorRange() != ColorRange::UNKNOWN);
     result = new EffectYCbCr(aSource, aHost->GetYUVColorSpace(), aHost->GetColorRange(),
-                             aSamplingFilter);
+                             aSamplingFilter, aHost->GetBitDepth(),
+                             aHost->GetColorPrimaries(),
+                             aHost->GetTransferCharacteristics(),
+                             aHost->GetMatrixCoefficients(),
+                             aHost->GetBitDepth() > 8 ? aSource->GetSubSource(3) : nullptr,
+                             aHost->GetBitDepth() > 8 ? aSource->GetSubSource(4) : nullptr,
+                             aHost->GetBitDepth() > 8 ? aSource->GetSubSource(5) : nullptr,
+                             aHost->GetMasteringDisplayMetadata(),
+                             aHost->GetMasteringDisplayMetadataSize(),
+                             aHost->GetContentLightMetadata(),
+                             aHost->GetContentLightMetadataSize());
   } else {
     result = CreateTexturedEffect(aHost->GetReadFormat(),
                                   aSource,

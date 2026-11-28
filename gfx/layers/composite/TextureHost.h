@@ -149,12 +149,11 @@ public:
    */
   TextureSource* GetSubSource(int index)
   {
-    switch (index) {
-      case 0: return this;
-      case 1: return GetNextSibling();
-      case 2: return GetNextSibling() ? GetNextSibling()->GetNextSibling() : nullptr;
+    TextureSource* source = this;
+    while (index-- > 0 && source) {
+      source = source->GetNextSibling();
     }
-    return nullptr;
+    return source;
   }
 
   void AddCompositableRef() { ++mCompositableCount; }
@@ -421,6 +420,14 @@ public:
 
   virtual YUVColorSpace GetYUVColorSpace() const { return YUVColorSpace::UNKNOWN; }
   virtual ColorRange GetColorRange() const { return ColorRange::UNKNOWN; }
+  virtual uint8_t GetBitDepth() const { return 8; }
+  virtual uint16_t GetColorPrimaries() const { return 2; }
+  virtual uint16_t GetTransferCharacteristics() const { return 2; }
+  virtual uint16_t GetMatrixCoefficients() const { return 2; }
+  virtual const uint8_t* GetMasteringDisplayMetadata() { return nullptr; }
+  virtual uint32_t GetMasteringDisplayMetadataSize() const { return 0; }
+  virtual const uint8_t* GetContentLightMetadata() { return nullptr; }
+  virtual uint32_t GetContentLightMetadataSize() const { return 0; }
 
   /**
    * Called during the transaction. The TextureSource may or may not be composited.
@@ -674,6 +681,14 @@ public:
 
   virtual YUVColorSpace GetYUVColorSpace() const override;
   virtual ColorRange GetColorRange() const override;
+  virtual uint8_t GetBitDepth() const override;
+  virtual uint16_t GetColorPrimaries() const override;
+  virtual uint16_t GetTransferCharacteristics() const override;
+  virtual uint16_t GetMatrixCoefficients() const override;
+  virtual const uint8_t* GetMasteringDisplayMetadata() override;
+  virtual uint32_t GetMasteringDisplayMetadataSize() const override;
+  virtual const uint8_t* GetContentLightMetadata() override;
+  virtual uint32_t GetContentLightMetadataSize() const override;
 
   virtual gfx::IntSize GetSize() const override { return mSize; }
 

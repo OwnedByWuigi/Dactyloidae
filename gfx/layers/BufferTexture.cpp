@@ -175,7 +175,9 @@ BufferTextureData::CreateForYCbCrWithBufferSize(KnowsCompositor* aAllocator,
   BufferDescriptor desc = YCbCrDescriptor(gfx::IntSize(), gfx::IntSize(),
                                           0, 0, 0, StereoMode::MONO,
                                           aYUVColorSpace, aColorRange,
-                                          hasIntermediateBuffer);
+                                          hasIntermediateBuffer, 8,
+                                          0, 0, 0, 0, 0, 2, 2, 2,
+                                          0, 0, 0, 0);
 
   return CreateInternal(aAllocator ? aAllocator->GetTextureForwarder() : nullptr,
                        desc, gfx::BackendType::NONE, aBufferSize, aTextureFlags);
@@ -208,7 +210,9 @@ BufferTextureData::CreateForYCbCr(KnowsCompositor* aAllocator,
 
   YCbCrDescriptor descriptor = YCbCrDescriptor(aYSize, aCbCrSize, yOffset, cbOffset,
                                                crOffset, aStereoMode, aYUVColorSpace,
-                                               aColorRange, hasIntermediateBuffer);
+                                               aColorRange, hasIntermediateBuffer, 8,
+                                               0, 0, 0, 0, 0, 2, 2, 2,
+                                               0, 0, 0, 0);
 
  return CreateInternal(aAllocator ? aAllocator->GetTextureForwarder() : nullptr, descriptor,
                        gfx::BackendType::NONE, bufSize, aTextureFlags);
@@ -352,6 +356,37 @@ BufferTextureData::BorrowMappedYCbCrData(MappedYCbCrTextureData& aMap)
   aMap.y.size = ySize;
   aMap.y.stride = ySize.width;
   aMap.y.skip = 0;
+
+  aMap.bitDepth = desc.bitDepth();
+  aMap.colorPrimaries = desc.colorPrimaries();
+  aMap.transferCharacteristics = desc.transferCharacteristics();
+  aMap.matrixCoefficients = desc.matrixCoefficients();
+  if (aMap.bitDepth > 8) {
+    aMap.yHighBitDepth.data = data + desc.yHighBitDepthOffset();
+    aMap.yHighBitDepth.size = gfx::IntSize(ySize.width * 2, ySize.height);
+    aMap.yHighBitDepth.stride = desc.yHighBitDepthStride();
+    aMap.yHighBitDepth.skip = 0;
+    aMap.cbHighBitDepth.data = data + desc.cbHighBitDepthOffset();
+    aMap.cbHighBitDepth.size = gfx::IntSize(cbCrSize.width * 2, cbCrSize.height);
+    aMap.cbHighBitDepth.stride = desc.cbCrHighBitDepthStride();
+    aMap.cbHighBitDepth.skip = 0;
+    aMap.crHighBitDepth.data = data + desc.crHighBitDepthOffset();
+    aMap.crHighBitDepth.size = aMap.cbHighBitDepth.size;
+    aMap.crHighBitDepth.stride = desc.cbCrHighBitDepthStride();
+    aMap.crHighBitDepth.skip = 0;
+  }
+  if (desc.masteringDisplaySize()) {
+    aMap.masteringDisplay.data = data + desc.masteringDisplayOffset();
+    aMap.masteringDisplay.size = gfx::IntSize(desc.masteringDisplaySize(), 1);
+    aMap.masteringDisplay.stride = desc.masteringDisplaySize();
+    aMap.masteringDisplay.skip = 0;
+  }
+  if (desc.contentLightLevelSize()) {
+    aMap.contentLightLevel.data = data + desc.contentLightLevelOffset();
+    aMap.contentLightLevel.size = gfx::IntSize(desc.contentLightLevelSize(), 1);
+    aMap.contentLightLevel.stride = desc.contentLightLevelSize();
+    aMap.contentLightLevel.skip = 0;
+  }
 
   aMap.cb.data = data + desc.cbOffset();
   aMap.cb.size = cbCrSize;
