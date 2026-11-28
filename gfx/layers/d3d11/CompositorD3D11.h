@@ -37,6 +37,7 @@ struct PixelShaderConstants
   float layerOpacity[4];
   int blendConfig[4];
   float yuvColorMatrix[4][4];
+  int ycbcrParams[4];
 };
 
 struct DeviceAttachmentsD3D11;

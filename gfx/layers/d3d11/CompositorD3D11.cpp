@@ -63,6 +63,7 @@ namespace TexSlot {
   static const int RGBWhite = 4;
   static const int Mask = 5;
   static const int Backdrop = 6;
+  static const int YHighBitDepth = 7;
 }
 
 struct DeviceAttachmentsD3D11
@@ -957,6 +958,31 @@ CompositorD3D11::DrawQuad(const gfx::Rect& aRect,
                                                sourceCb->GetShaderResourceView(),
                                                sourceCr->GetShaderResourceView() };
       mContext->PSSetShaderResources(TexSlot::Y, 3, srViews);
+
+      TextureSource* sourceYHighBase = ycbcrEffect->mBitDepth > 8
+        ? ycbcrEffect->mYHighBitDepth : source->GetSubSource(Y);
+      TextureSource* sourceCbHighBase = ycbcrEffect->mBitDepth > 8
+        ? ycbcrEffect->mCbHighBitDepth : source->GetSubSource(Cb);
+      TextureSource* sourceCrHighBase = ycbcrEffect->mBitDepth > 8
+        ? ycbcrEffect->mCrHighBitDepth : source->GetSubSource(Cr);
+      TextureSourceD3D11* sourceYHigh = sourceYHighBase
+        ? sourceYHighBase->AsSourceD3D11() : nullptr;
+      TextureSourceD3D11* sourceCbHigh = sourceCbHighBase
+        ? sourceCbHighBase->AsSourceD3D11() : nullptr;
+      TextureSourceD3D11* sourceCrHigh = sourceCrHighBase
+        ? sourceCrHighBase->AsSourceD3D11() : nullptr;
+      if (!sourceYHigh || !sourceCbHigh || !sourceCrHigh) {
+        NS_WARNING("Missing native-depth YCbCr texture source");
+        return;
+      }
+      ID3D11ShaderResourceView* highBitDepthViews[3] = {
+        sourceYHigh->GetShaderResourceView(),
+        sourceCbHigh->GetShaderResourceView(),
+        sourceCrHigh->GetShaderResourceView()
+      };
+      mContext->PSSetShaderResources(TexSlot::YHighBitDepth, 3,
+                                     highBitDepthViews);
+      mPSConstants.ycbcrParams[0] = ycbcrEffect->mBitDepth;
     }
     break;
   case EffectTypes::COMPONENT_ALPHA:

@@ -26,6 +26,7 @@ float fLayerOpacity : register(ps, c1);
 uint4 iBlendConfig : register(ps, c2);
 
 row_major float4x4 mYuvColorMatrix : register(ps, c3);
+uint4 iYCbCrParams : register(ps, c7);
 
 sampler sSampler : register(ps, s0);
 
@@ -38,6 +39,9 @@ Texture2D tCr : register(ps, t3);
 Texture2D tRGBWhite : register(ps, t4);
 Texture2D tMask : register(ps, t5);
 Texture2D tBackdrop : register(ps, t6);
+Texture2D tYHighBitDepth : register(ps, t7);
+Texture2D tCbHighBitDepth : register(ps, t8);
+Texture2D tCrHighBitDepth : register(ps, t9);
 
 struct VS_INPUT {
   float2 vPosition : POSITION;
@@ -207,9 +211,24 @@ float4 CalculateYCbCrColor(const float2 aTexCoords)
 {
   float4 yuv;
 
-  yuv.x = tY.Sample(sSampler, aTexCoords).r;
-  yuv.y = tCb.Sample(sSampler, aTexCoords).r;
-  yuv.z = tCr.Sample(sSampler, aTexCoords).r;
+  if (iYCbCrParams.x > 8)
+  {
+    // The compositor upload stores each little-endian sample's low and high
+    // bytes in R and G of one texel. Interpolating each channel first and
+    // combining them here preserves the source's linear filtering behavior.
+    float2 yBytes = tYHighBitDepth.Sample(sSampler, aTexCoords).rg;
+    float2 cbBytes = tCbHighBitDepth.Sample(sSampler, aTexCoords).rg;
+    float2 crBytes = tCrHighBitDepth.Sample(sSampler, aTexCoords).rg;
+    yuv.x = (yBytes.r * 255.0 + yBytes.g * 65280.0) / 1023.0;
+    yuv.y = (cbBytes.r * 255.0 + cbBytes.g * 65280.0) / 1023.0;
+    yuv.z = (crBytes.r * 255.0 + crBytes.g * 65280.0) / 1023.0;
+  }
+  else
+  {
+    yuv.x = tY.Sample(sSampler, aTexCoords).r;
+    yuv.y = tCb.Sample(sSampler, aTexCoords).r;
+    yuv.z = tCr.Sample(sSampler, aTexCoords).r;
+  }
   yuv.w = 1.0;
 
   return mul(mYuvColorMatrix, yuv);
