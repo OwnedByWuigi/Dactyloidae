@@ -61,6 +61,10 @@ AddUniforms(ProgramProfileOGL& aProfile)
         "uVisibleCenter",
         "uYuvColorMatrix",
         "uTextureTint",
+        "uYHighBitDepthTexture",
+        "uCbHighBitDepthTexture",
+        "uCrHighBitDepthTexture",
+        "uYCbCrBitDepth",
         nullptr
     };
 
@@ -335,9 +339,11 @@ ProgramProfileOGL::GetProfileFor(ShaderConfigOGL aConfig)
   fs << "#ifdef GL_ES" << endl;
   fs << "precision mediump float;" << endl;
   fs << "#define COLOR_PRECISION lowp" << endl;
+  fs << "#define YUV_PRECISION mediump" << endl;
   fs << "#define EDGE_PRECISION mediump" << endl;
   fs << "#else" << endl;
   fs << "#define COLOR_PRECISION" << endl;
+  fs << "#define YUV_PRECISION" << endl;
   fs << "#define EDGE_PRECISION" << endl;
   fs << "#endif" << endl;
   if (aConfig.mFeatures & ENABLE_RENDER_COLOR) {
@@ -387,6 +393,10 @@ ProgramProfileOGL::GetProfileFor(ShaderConfigOGL aConfig)
     fs << "uniform sampler2D uYTexture;" << endl;
     fs << "uniform sampler2D uCbTexture;" << endl;
     fs << "uniform sampler2D uCrTexture;" << endl;
+    fs << "uniform sampler2D uYHighBitDepthTexture;" << endl;
+    fs << "uniform sampler2D uCbHighBitDepthTexture;" << endl;
+    fs << "uniform sampler2D uCrHighBitDepthTexture;" << endl;
+    fs << "uniform int uYCbCrBitDepth;" << endl;
     fs << "uniform mat4 uYuvColorMatrix;" << endl;
   } else if (aConfig.mFeatures & ENABLE_TEXTURE_NV12) {
     fs << "uniform " << sampler2D << " uYTexture;" << endl;
@@ -430,9 +440,23 @@ ProgramProfileOGL::GetProfileFor(ShaderConfigOGL aConfig)
           fs << "  COLOR_PRECISION float cb = texture2D(uCbTexture, coord * uCbCrTexCoordMultiplier).r;" << endl;
           fs << "  COLOR_PRECISION float cr = texture2D(uCrTexture, coord * uCbCrTexCoordMultiplier).r;" << endl;
         } else {
-          fs << "  COLOR_PRECISION float y = texture2D(uYTexture, coord).r;" << endl;
-          fs << "  COLOR_PRECISION float cb = texture2D(uCbTexture, coord).r;" << endl;
-          fs << "  COLOR_PRECISION float cr = texture2D(uCrTexture, coord).r;" << endl;
+          // mediump is required here: lowp can quantize the reconstructed
+          // 10-bit code values back to 8-bit precision on GLES.
+          fs << "  YUV_PRECISION float y;" << endl;
+          fs << "  YUV_PRECISION float cb;" << endl;
+          fs << "  YUV_PRECISION float cr;" << endl;
+          fs << "  if (uYCbCrBitDepth > 8) {" << endl;
+          fs << "    vec2 yBytes = texture2D(uYHighBitDepthTexture, coord).rg;" << endl;
+          fs << "    vec2 cbBytes = texture2D(uCbHighBitDepthTexture, coord).rg;" << endl;
+          fs << "    vec2 crBytes = texture2D(uCrHighBitDepthTexture, coord).rg;" << endl;
+          fs << "    y = (yBytes.r * 255.0 + yBytes.g * 65280.0) / 1023.0;" << endl;
+          fs << "    cb = (cbBytes.r * 255.0 + cbBytes.g * 65280.0) / 1023.0;" << endl;
+          fs << "    cr = (crBytes.r * 255.0 + crBytes.g * 65280.0) / 1023.0;" << endl;
+          fs << "  } else {" << endl;
+          fs << "    y = texture2D(uYTexture, coord).r;" << endl;
+          fs << "    cb = texture2D(uCbTexture, coord).r;" << endl;
+          fs << "    cr = texture2D(uCrTexture, coord).r;" << endl;
+          fs << "  }" << endl;
         }
       } else {
         if (aConfig.mFeatures & ENABLE_TEXTURE_RECT) {
@@ -552,7 +576,8 @@ ProgramProfileOGL::GetProfileFor(ShaderConfigOGL aConfig)
     result.mTextureCount = 0;
   } else {
     if (aConfig.mFeatures & ENABLE_TEXTURE_YCBCR) {
-      result.mTextureCount = 3;
+      // Three 8-bit planes plus three packed high-bit-depth planes.
+      result.mTextureCount = 6;
     } else if (aConfig.mFeatures & ENABLE_TEXTURE_NV12) {
       result.mTextureCount = 2;
     } else if (aConfig.mFeatures & ENABLE_TEXTURE_COMPONENT_ALPHA) {
@@ -562,7 +587,7 @@ ProgramProfileOGL::GetProfileFor(ShaderConfigOGL aConfig)
     }
   }
   if (aConfig.mFeatures & ENABLE_MASK) {
-    result.mTextureCount = 1;
+    result.mTextureCount += 1;
   }
   if (BlendOpIsMixBlendMode(blendOp)) {
     result.mTextureCount += 1;

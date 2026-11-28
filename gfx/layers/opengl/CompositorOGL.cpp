@@ -1703,15 +1703,37 @@ CompositorOGL::DrawGeometry(const Geometry& aGeometry,
       sourceCb->BindTexture(LOCAL_GL_TEXTURE1, effectYCbCr->mSamplingFilter);
       sourceCr->BindTexture(LOCAL_GL_TEXTURE2, effectYCbCr->mSamplingFilter);
 
+      TextureSourceOGL* sourceYHigh = effectYCbCr->mBitDepth > 8
+        ? (effectYCbCr->mYHighBitDepth
+             ? effectYCbCr->mYHighBitDepth->AsSourceOGL() : nullptr)
+        : sourceY;
+      TextureSourceOGL* sourceCbHigh = effectYCbCr->mBitDepth > 8
+        ? (effectYCbCr->mCbHighBitDepth
+             ? effectYCbCr->mCbHighBitDepth->AsSourceOGL() : nullptr)
+        : sourceCb;
+      TextureSourceOGL* sourceCrHigh = effectYCbCr->mBitDepth > 8
+        ? (effectYCbCr->mCrHighBitDepth
+             ? effectYCbCr->mCrHighBitDepth->AsSourceOGL() : nullptr)
+        : sourceCr;
+      if (!sourceYHigh || !sourceCbHigh || !sourceCrHigh) {
+        NS_WARNING("Invalid native-depth YCbCr texture.");
+        return;
+      }
+      sourceYHigh->BindTexture(LOCAL_GL_TEXTURE3, effectYCbCr->mSamplingFilter);
+      sourceCbHigh->BindTexture(LOCAL_GL_TEXTURE4, effectYCbCr->mSamplingFilter);
+      sourceCrHigh->BindTexture(LOCAL_GL_TEXTURE5, effectYCbCr->mSamplingFilter);
+
       program->SetYCbCrTextureUnits(Y, Cb, Cr);
+      program->SetYCbCrHighBitDepthTextureUnits(3, 4, 5);
+      program->SetYCbCrBitDepth(effectYCbCr->mBitDepth);
       program->SetTextureTransform(Matrix4x4());
       program->SetYUVColorSpace(effectYCbCr->mYUVColorSpace, effectYCbCr->mColorRange);
 
       if (maskType != MaskType::MaskNone) {
-        BindMaskForProgram(program, sourceMask, LOCAL_GL_TEXTURE3, maskQuadTransform);
+        BindMaskForProgram(program, sourceMask, LOCAL_GL_TEXTURE6, maskQuadTransform);
       }
       if (mixBlendBackdrop) {
-        BindBackdrop(program, mixBlendBackdrop, LOCAL_GL_TEXTURE4);
+        BindBackdrop(program, mixBlendBackdrop, LOCAL_GL_TEXTURE7);
       }
       didSetBlendMode = SetBlendMode(gl(), blendMode);
       BindAndDrawGeometryWithTextureRect(program,

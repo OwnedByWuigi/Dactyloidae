@@ -1064,22 +1064,46 @@ BufferTextureHost::Upload(nsIntRegion *aRegion)
         srcVHigh->SetOwner(this);
       }
 
-      const gfx::IntSize yHighSize(desc.ySize().width * 2,
-                                   desc.ySize().height);
-      const gfx::IntSize cHighSize(desc.cbCrSize().width * 2,
-                                   desc.cbCrSize().height);
-      RefPtr<gfx::DataSourceSurface> tempYHigh =
-        gfx::Factory::CreateWrappingDataSourceSurface(
-          buf + desc.yHighBitDepthOffset(), desc.yHighBitDepthStride(),
-          yHighSize, gfx::SurfaceFormat::A8);
-      RefPtr<gfx::DataSourceSurface> tempUHigh =
-        gfx::Factory::CreateWrappingDataSourceSurface(
-          buf + desc.cbHighBitDepthOffset(), desc.cbCrHighBitDepthStride(),
-          cHighSize, gfx::SurfaceFormat::A8);
-      RefPtr<gfx::DataSourceSurface> tempVHigh =
-        gfx::Factory::CreateWrappingDataSourceSurface(
-          buf + desc.crHighBitDepthOffset(), desc.cbCrHighBitDepthStride(),
-          cHighSize, gfx::SurfaceFormat::A8);
+      // Convert each little-endian 16-bit sample to one RGBA texel. R and G
+      // hold the low and high bytes respectively; keeping them in separate
+      // channels lets linear filtering happen before the shader reconstructs
+      // the sample value. The old A8 byte-stream texture had two texels per
+      // sample, so filtering could blend a sample's low byte with its
+      // neighbour's high byte.
+      auto createFilterablePlane = [buf](uint32_t aOffset, uint32_t aStride,
+                                         const gfx::IntSize& aSize)
+        -> RefPtr<gfx::DataSourceSurface> {
+        RefPtr<gfx::DataSourceSurface> surface =
+          gfx::Factory::CreateDataSourceSurface(
+            aSize, gfx::SurfaceFormat::R8G8B8A8);
+        if (!surface) {
+          return nullptr;
+        }
+        gfx::DataSourceSurface::ScopedMap mapping(
+          surface, gfx::DataSourceSurface::WRITE);
+        if (!mapping.IsMapped()) {
+          return nullptr;
+        }
+        for (int32_t row = 0; row < aSize.height; ++row) {
+          const uint8_t* source = buf + aOffset + row * aStride;
+          uint8_t* target = mapping.GetData() + row * mapping.GetStride();
+          for (int32_t column = 0; column < aSize.width; ++column) {
+            target[column * 4] = source[column * 2];
+            target[column * 4 + 1] = source[column * 2 + 1];
+            target[column * 4 + 2] = 0;
+            target[column * 4 + 3] = 255;
+          }
+        }
+        return surface;
+      };
+      RefPtr<gfx::DataSourceSurface> tempYHigh = createFilterablePlane(
+        desc.yHighBitDepthOffset(), desc.yHighBitDepthStride(), desc.ySize());
+      RefPtr<gfx::DataSourceSurface> tempUHigh = createFilterablePlane(
+        desc.cbHighBitDepthOffset(), desc.cbCrHighBitDepthStride(),
+        desc.cbCrSize());
+      RefPtr<gfx::DataSourceSurface> tempVHigh = createFilterablePlane(
+        desc.crHighBitDepthOffset(), desc.cbCrHighBitDepthStride(),
+        desc.cbCrSize());
       if (!tempYHigh || !tempUHigh || !tempVHigh ||
           !srcYHigh->Update(tempYHigh) || !srcUHigh->Update(tempUHigh) ||
           !srcVHigh->Update(tempVHigh)) {

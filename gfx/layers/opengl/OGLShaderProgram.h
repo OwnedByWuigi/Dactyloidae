@@ -85,6 +85,10 @@ public:
     VisibleCenter,
     YuvColorMatrix,
     TextureTint,
+    YHighBitDepthTexture,
+    CbHighBitDepthTexture,
+    CrHighBitDepthTexture,
+    YCbCrBitDepth,
 
     KnownUniformCount
   };
@@ -439,6 +443,17 @@ public:
     SetUniform(KnownUniform::YTexture, aYUnit);
     SetUniform(KnownUniform::CbTexture, aCbUnit);
     SetUniform(KnownUniform::CrTexture, aCrUnit);
+  }
+
+  void SetYCbCrHighBitDepthTextureUnits(GLint aYUnit, GLint aCbUnit,
+                                        GLint aCrUnit) {
+    SetUniform(KnownUniform::YHighBitDepthTexture, aYUnit);
+    SetUniform(KnownUniform::CbHighBitDepthTexture, aCbUnit);
+    SetUniform(KnownUniform::CrHighBitDepthTexture, aCrUnit);
+  }
+
+  void SetYCbCrBitDepth(GLint aBitDepth) {
+    SetUniform(KnownUniform::YCbCrBitDepth, aBitDepth);
   }
 
   void SetNV12TextureUnits(GLint aYUnit, GLint aCbCrUnit) {
