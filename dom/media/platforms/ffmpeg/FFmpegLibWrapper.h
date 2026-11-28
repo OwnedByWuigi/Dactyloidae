@@ -12,6 +12,7 @@
 struct AVCodec;
 struct AVCodecContext;
 struct AVFrame;
+struct AVFrameSideData;
 struct AVPacket;
 struct AVDictionary;
 struct AVCodecParserContext;
@@ -94,6 +95,7 @@ struct FFmpegLibWrapper
   // libavutil optional
   int (*av_frame_get_colorspace)(const AVFrame *frame);
   int (*av_frame_get_color_range)(const AVFrame *frame);
+  AVFrameSideData* (*av_frame_get_side_data)(const AVFrame* frame, int type);
 
   PRLibrary* mAVCodecLib;
   PRLibrary* mAVUtilLib;

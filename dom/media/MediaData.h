@@ -461,6 +461,18 @@ public:
     ColorRange mColorRange = ColorRange::LIMITED;
   };
 
+  // Color description and HDR metadata attached to a decoded video frame.
+  // The numeric color values use the ISO/IEC 23001-8 code points so decoder
+  // backends can preserve values without translating between API enums.
+  struct HDRMetadata {
+    uint16_t mColorPrimaries = 2;       // unspecified
+    uint16_t mTransferCharacteristics = 2;
+    uint16_t mMatrixCoefficients = 2;
+    uint8_t mBitDepth = 8;
+    nsTArray<uint8_t> mMasteringDisplay;
+    nsTArray<uint8_t> mContentLightLevel;
+  };
+
   // Constructs a VideoData object. If aImage is nullptr, creates a new Image
   // holding a copy of the YCbCr data passed in aBuffer. If aImage is not
   // nullptr, it's stored as the underlying video image and aBuffer is assumed
@@ -553,6 +565,8 @@ public:
 
   // This frame's image.
   RefPtr<Image> mImage;
+
+  HDRMetadata mHDRMetadata;
 
   int32_t mFrameID;
 

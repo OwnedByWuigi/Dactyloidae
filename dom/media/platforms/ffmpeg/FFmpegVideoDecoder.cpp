@@ -411,6 +411,54 @@ FFmpegVideoDecoder<LIBAV_VER>::CreateImage(int64_t aOffset, int64_t aPts,
     return MediaResult(NS_ERROR_OUT_OF_MEMORY,
                        RESULT_DETAIL("image allocation error"));
   }
+
+  // Keep the coded color description with the decoded frame. These values
+  // are the CICP/ISO code points used by the container and codec metadata.
+#if LIBAV_VER >= 57
+  v->mHDRMetadata.mColorPrimaries = mFrame->color_primaries;
+  v->mHDRMetadata.mTransferCharacteristics = mFrame->color_trc;
+  v->mHDRMetadata.mMatrixCoefficients = mFrame->colorspace;
+#endif
+#if LIBAV_VER >= 57
+  switch (mFrame->format) {
+    case AV_PIX_FMT_YUV420P10LE:
+    case AV_PIX_FMT_YUV422P10LE:
+    case AV_PIX_FMT_YUV444P10LE:
+      v->mHDRMetadata.mBitDepth = 10;
+      break;
+    case AV_PIX_FMT_YUV420P12LE:
+    case AV_PIX_FMT_YUV422P12LE:
+    case AV_PIX_FMT_YUV444P12LE:
+      v->mHDRMetadata.mBitDepth = 12;
+      break;
+    default:
+      v->mHDRMetadata.mBitDepth = 8;
+      break;
+  }
+#endif
+
+#if LIBAV_VER >= 58
+  // FFmpeg exposes mastering-display and content-light metadata as typed
+  // frame side data. Preserve the payloads here so later rendering stages can
+  // consume them without depending on FFmpeg's ABI-specific structs.
+  AVFrameSideData* mastering = mLib->av_frame_get_side_data
+    ? mLib->av_frame_get_side_data(mFrame,
+        AV_FRAME_DATA_MASTERING_DISPLAY_METADATA)
+    : nullptr;
+  if (mastering && mastering->data && mastering->size > 0) {
+    v->mHDRMetadata.mMasteringDisplay.AppendElements(mastering->data,
+                                                      mastering->size);
+  }
+  AVFrameSideData* contentLight = mLib->av_frame_get_side_data
+    ? mLib->av_frame_get_side_data(mFrame,
+        AV_FRAME_DATA_CONTENT_LIGHT_LEVEL)
+    : nullptr;
+  if (contentLight && contentLight->data && contentLight->size > 0) {
+    v->mHDRMetadata.mContentLightLevel.AppendElements(contentLight->data,
+                                                       contentLight->size);
+  }
+#endif
+
   mCallback->Output(v);
   return NS_OK;
 }

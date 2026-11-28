@@ -162,6 +162,8 @@ size_t
 VideoData::SizeOfIncludingThis(MallocSizeOf aMallocSizeOf) const
 {
   size_t size = aMallocSizeOf(this);
+  size += mHDRMetadata.mMasteringDisplay.Length();
+  size += mHDRMetadata.mContentLightLevel.Length();
 
   // Currently only PLANAR_YCBCR has a well defined function for determining
   // it's size, so reporting is limited to that type.
@@ -187,6 +189,7 @@ VideoData::ShallowCopyUpdateDuration(const VideoData* aOther,
                                         aOther->mDisplay,
                                         aOther->mFrameID);
   v->mImage = aOther->mImage;
+  v->mHDRMetadata = aOther->mHDRMetadata;
   return v.forget();
 }
 
@@ -204,6 +207,7 @@ VideoData::ShallowCopyUpdateTimestamp(const VideoData* aOther,
                                         aOther->mDisplay,
                                         aOther->mFrameID);
   v->mImage = aOther->mImage;
+  v->mHDRMetadata = aOther->mHDRMetadata;
   return v.forget();
 }
 
@@ -222,6 +226,7 @@ VideoData::ShallowCopyUpdateTimestampAndDuration(const VideoData* aOther,
                                         aOther->mDisplay,
                                         aOther->mFrameID);
   v->mImage = aOther->mImage;
+  v->mHDRMetadata = aOther->mHDRMetadata;
   return v.forget();
 }
 
