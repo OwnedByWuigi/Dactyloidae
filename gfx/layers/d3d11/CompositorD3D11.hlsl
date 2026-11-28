@@ -173,7 +173,8 @@ float4 RGBAShaderMask(const VS_MASK_OUTPUT aVertex) : SV_Target
 {
   float2 maskCoords = aVertex.vMaskCoords.xy / aVertex.vMaskCoords.z;
   float mask = tMask.Sample(sSampler, maskCoords).r;
-  return tRGB.Sample(sSampler, aVertex.vTexCoords) * fLayerOpacity * mask;
+  return ConvertSDRToScRGB(
+    tRGB.Sample(sSampler, aVertex.vTexCoords) * fLayerOpacity * mask);
 }
 
 float4 RGBShaderMask(const VS_MASK_OUTPUT aVertex) : SV_Target
@@ -184,7 +185,7 @@ float4 RGBShaderMask(const VS_MASK_OUTPUT aVertex) : SV_Target
 
   float2 maskCoords = aVertex.vMaskCoords.xy / aVertex.vMaskCoords.z;
   float mask = tMask.Sample(sSampler, maskCoords).r;
-  return result * mask;
+  return ConvertSDRToScRGB(result * mask);
 }
 
 /* From Rec601:
@@ -207,6 +208,68 @@ For [0,1] instead of [0,255], and to 5 places:
 [G] = [1.16438, -0.21325, -0.53291] x [Cb - 0.50196]
 [B]   [1.16438,  2.11240,  0.00000]   [Cr - 0.50196]
 */
+float3 SRGBToLinear(const float3 color)
+{
+  float3 low = color / 12.92;
+  float3 high = pow(max((color + 0.055) / 1.055, 0.0), 2.4);
+  return lerp(high, low, step(color, 0.04045));
+}
+
+float3 BT709ToLinear(const float3 color)
+{
+  float3 low = color / 4.5;
+  float3 high = pow(max((color + 0.099) / 1.099, 0.0), 1.0 / 0.45);
+  return lerp(high, low, step(color, 0.081));
+}
+
+float3 BT2020ToBT709(const float3 color)
+{
+  return float3(
+    dot(color, float3( 1.6605, -0.5876, -0.0728)),
+    dot(color, float3(-0.1246,  1.1329, -0.0083)),
+    dot(color, float3(-0.0182, -0.1006,  1.1187)));
+}
+
+float3 PQToScRGB(const float3 color)
+{
+  const float m1 = 2610.0 / 16384.0;
+  const float m2 = 2523.0 / 32.0;
+  const float c1 = 3424.0 / 4096.0;
+  const float c2 = 2413.0 / 128.0;
+  const float c3 = 2392.0 / 128.0;
+  float3 p = pow(saturate(color), 1.0 / m2);
+  float3 nits = pow(max(p - c1, 0.0) / max(c2 - c3 * p, 1e-6), 1.0 / m1) * 10000.0;
+  return nits / 80.0;
+}
+
+float3 HLGToScRGB(const float3 color)
+{
+  const float a = 0.17883277;
+  const float b = 0.28466892;
+  const float c = 0.55991073;
+  float3 signal = saturate(color);
+  float3 low = signal * signal / 3.0;
+  float3 high = (exp((signal - c) / a) + b) / 12.0;
+  float3 scene = lerp(high, low, step(signal, 0.5));
+  // Use the HLG reference display peak of 1000 nits and system gamma 1.2.
+  return pow(max(scene, 0.0), 1.2) * (1000.0 / 80.0);
+}
+
+float4 ConvertSDRToScRGB(float4 color)
+{
+  if (iYCbCrParams.z == 0 || iYCbCrParams.y == 1)
+    return color;
+
+  bool premultiplied = iBlendConfig.w != 0;
+  float alpha = color.a;
+  if (premultiplied && alpha > 0.0)
+    color.rgb /= alpha;
+  color.rgb = SRGBToLinear(color.rgb);
+  if (premultiplied)
+    color.rgb *= alpha;
+  return color;
+}
+
 float4 CalculateYCbCrColor(const float2 aTexCoords)
 {
   float4 yuv;
@@ -231,7 +294,22 @@ float4 CalculateYCbCrColor(const float2 aTexCoords)
   }
   yuv.w = 1.0;
 
-  return mul(mYuvColorMatrix, yuv);
+  float4 color = mul(mYuvColorMatrix, yuv);
+  if (iYCbCrParams.z != 0)
+  {
+    if (iYCbCrParams.y == 16)
+      color.rgb = PQToScRGB(color.rgb);
+    else if (iYCbCrParams.y == 18)
+      color.rgb = HLGToScRGB(color.rgb);
+    else if (iYCbCrParams.y == 13)
+      color.rgb = SRGBToLinear(color.rgb);
+    else
+      color.rgb = BT709ToLinear(color.rgb);
+
+    if (iYCbCrParams.w == 9)
+      color.rgb = BT2020ToBT709(color.rgb);
+  }
+  return color;
 }
 
 float4 YCbCrShaderMask(const VS_MASK_OUTPUT aVertex) : SV_Target
@@ -254,6 +332,7 @@ PS_OUTPUT ComponentAlphaShaderMask(const VS_MASK_OUTPUT aVertex) : SV_Target
   float mask = tMask.Sample(sSampler, maskCoords).r;
   result.vSrc *= fLayerOpacity * mask;
   result.vAlpha *= fLayerOpacity * mask;
+  result.vSrc = ConvertSDRToScRGB(result.vSrc);
 
   return result;
 }
@@ -262,7 +341,7 @@ float4 SolidColorShaderMask(const VS_MASK_OUTPUT aVertex) : SV_Target
 {
   float2 maskCoords = aVertex.vMaskCoords.xy / aVertex.vMaskCoords.z;
   float mask = tMask.Sample(sSampler, maskCoords).r;
-  return fLayerColor * mask;
+  return ConvertSDRToScRGB(fLayerColor * mask);
 }
 
 /*
@@ -271,7 +350,8 @@ float4 SolidColorShaderMask(const VS_MASK_OUTPUT aVertex) : SV_Target
  */
 float4 RGBAShader(const VS_OUTPUT aVertex) : SV_Target
 {
-  return tRGB.Sample(sSampler, aVertex.vTexCoords) * fLayerOpacity;
+  return ConvertSDRToScRGB(
+    tRGB.Sample(sSampler, aVertex.vTexCoords) * fLayerOpacity);
 }
 
 float4 RGBShader(const VS_OUTPUT aVertex) : SV_Target
@@ -279,7 +359,7 @@ float4 RGBShader(const VS_OUTPUT aVertex) : SV_Target
   float4 result;
   result = tRGB.Sample(sSampler, aVertex.vTexCoords) * fLayerOpacity;
   result.a = fLayerOpacity;
-  return result;
+  return ConvertSDRToScRGB(result);
 }
 
 float4 YCbCrShader(const VS_OUTPUT aVertex) : SV_Target
@@ -296,12 +376,13 @@ PS_OUTPUT ComponentAlphaShader(const VS_OUTPUT aVertex) : SV_Target
   result.vSrc.a = result.vAlpha.g;
   result.vSrc *= fLayerOpacity;
   result.vAlpha *= fLayerOpacity;
+  result.vSrc = ConvertSDRToScRGB(result.vSrc);
   return result;
 }
 
 float4 SolidColorShader(const VS_OUTPUT aVertex) : SV_Target
 {
-  return fLayerColor;
+  return ConvertSDRToScRGB(fLayerColor);
 }
 
 // Mix-blend compatible vertex shaders.

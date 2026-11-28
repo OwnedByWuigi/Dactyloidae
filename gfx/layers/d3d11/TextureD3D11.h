@@ -187,6 +187,16 @@ public:
 
   virtual ID3D11Texture2D* GetD3D11Texture() const { return mTexture; }
   virtual ID3D11ShaderResourceView* GetShaderResourceView();
+  bool IsFloat16() const
+  {
+    ID3D11Texture2D* texture = GetD3D11Texture();
+    if (!texture) {
+      return false;
+    }
+    D3D11_TEXTURE2D_DESC desc;
+    texture->GetDesc(&desc);
+    return desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+  }
 protected:
   virtual gfx::IntSize GetSize() const { return mSize; }
 

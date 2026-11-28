@@ -32,6 +32,7 @@
 #include "D3D9SurfaceImage.h"
 
 #include <dxgi1_2.h>
+#include <dxgi1_4.h>
 
 namespace mozilla {
 
@@ -146,6 +147,7 @@ private:
 CompositorD3D11::CompositorD3D11(CompositorBridgeParent* aParent, widget::CompositorWidget* aWidget)
   : Compositor(aWidget, aParent)
   , mGpuRasterViewport(false)
+  , mHDROutput(false)
   , mAttachments(nullptr)
   , mHwnd(nullptr)
   , mDisableSequenceForNextFrame(false)
@@ -384,36 +386,68 @@ CompositorD3D11::Initialize(nsCString* const out_failureReason)
     RefPtr<IDXGIFactory> dxgiFactory;
     dxgiAdapter->GetParent(IID_PPV_ARGS(dxgiFactory.StartAssignment()));
 
-    DXGI_SWAP_CHAIN_DESC swapDesc;
-    ::ZeroMemory(&swapDesc, sizeof(swapDesc));
-    swapDesc.BufferDesc.Width = 0;
-    swapDesc.BufferDesc.Height = 0;
-    swapDesc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    swapDesc.BufferDesc.RefreshRate.Numerator = 60;
-    swapDesc.BufferDesc.RefreshRate.Denominator = 1;
-    swapDesc.SampleDesc.Count = 1;
-    swapDesc.SampleDesc.Quality = 0;
-    swapDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    swapDesc.BufferCount = 1;
-    swapDesc.OutputWindow = mHwnd;
-    swapDesc.Windowed = TRUE;
-    swapDesc.Flags = 0;
-    swapDesc.SwapEffect = DXGI_SWAP_EFFECT_SEQUENTIAL;
+    // Prefer a linear scRGB swap chain when the driver and output support it.
+    // Keep the legacy swap chain below as a fallback for older systems.
+    RefPtr<IDXGIFactory2> dxgiFactory2;
+    if (SUCCEEDED(dxgiFactory->QueryInterface(
+          (IDXGIFactory2**)getter_AddRefs(dxgiFactory2)))) {
+      DXGI_SWAP_CHAIN_DESC1 hdrDesc;
+      PodZero(&hdrDesc);
+      hdrDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+      hdrDesc.SampleDesc.Count = 1;
+      hdrDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+      hdrDesc.BufferCount = 2;
+      hdrDesc.Scaling = DXGI_SCALING_STRETCH;
+      hdrDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+      hdrDesc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
 
+      RefPtr<IDXGISwapChain1> hdrChain;
+      HRESULT hdrHr = dxgiFactory2->CreateSwapChainForHwnd(
+        dxgiDevice, mHwnd, &hdrDesc, nullptr, nullptr,
+        getter_AddRefs(hdrChain));
+      RefPtr<IDXGISwapChain3> hdrChain3;
+      if (SUCCEEDED(hdrHr) && hdrChain && SUCCEEDED(hdrChain->QueryInterface(
+            (IDXGISwapChain3**)getter_AddRefs(hdrChain3)))) {
+        UINT colorSpaceSupport = 0;
+        hdrHr = hdrChain3->CheckColorSpaceSupport(
+          DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, &colorSpaceSupport);
+        if (SUCCEEDED(hdrHr) &&
+            (colorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) &&
+            SUCCEEDED(hdrChain3->SetColorSpace1(
+              DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709))) {
+          mSwapChain = hdrChain;
+          mHDROutput = true;
+        }
+      }
+    }
 
-    /**
-     * Create a swap chain, this swap chain will contain the backbuffer for
-     * the window we draw to. The front buffer is the full screen front
-     * buffer.
-     */
-    hr = dxgiFactory->CreateSwapChain(dxgiDevice, &swapDesc, getter_AddRefs(mSwapChain));
-    if (Failed(hr, "create swap chain")) {
-      *out_failureReason = "FEATURE_FAILURE_D3D11_SWAP_CHAIN";
-      return false;
+    if (!mSwapChain) {
+      DXGI_SWAP_CHAIN_DESC swapDesc;
+      ::ZeroMemory(&swapDesc, sizeof(swapDesc));
+      swapDesc.BufferDesc.Width = 0;
+      swapDesc.BufferDesc.Height = 0;
+      swapDesc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+      swapDesc.BufferDesc.RefreshRate.Numerator = 60;
+      swapDesc.BufferDesc.RefreshRate.Denominator = 1;
+      swapDesc.SampleDesc.Count = 1;
+      swapDesc.SampleDesc.Quality = 0;
+      swapDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+      swapDesc.BufferCount = 1;
+      swapDesc.OutputWindow = mHwnd;
+      swapDesc.Windowed = TRUE;
+      swapDesc.Flags = 0;
+      swapDesc.SwapEffect = DXGI_SWAP_EFFECT_SEQUENTIAL;
+
+      hr = dxgiFactory->CreateSwapChain(dxgiDevice, &swapDesc,
+                                        getter_AddRefs(mSwapChain));
+      if (Failed(hr, "create swap chain")) {
+        *out_failureReason = "FEATURE_FAILURE_D3D11_SWAP_CHAIN";
+        return false;
+      }
     }
 
     // We need this because we don't want DXGI to respond to Alt+Enter.
-    dxgiFactory->MakeWindowAssociation(swapDesc.OutputWindow,
+    dxgiFactory->MakeWindowAssociation(mHwnd,
                                        DXGI_MWA_NO_WINDOW_CHANGES);
   }
 
@@ -500,7 +534,9 @@ CompositorD3D11::CreateRenderTarget(const gfx::IntRect& aRect,
     return nullptr;
   }
 
-  CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_B8G8R8A8_UNORM, aRect.width, aRect.height, 1, 1,
+  const DXGI_FORMAT format = mHDROutput ? DXGI_FORMAT_R16G16B16A16_FLOAT
+                                       : DXGI_FORMAT_B8G8R8A8_UNORM;
+  CD3D11_TEXTURE2D_DESC desc(format, aRect.width, aRect.height, 1, 1,
                              D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 
   RefPtr<ID3D11Texture2D> texture;
@@ -532,7 +568,9 @@ CompositorD3D11::CreateTexture(const gfx::IntRect& aRect,
     return nullptr;
   }
 
-  CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_B8G8R8A8_UNORM,
+  const DXGI_FORMAT format = mHDROutput ? DXGI_FORMAT_R16G16B16A16_FLOAT
+                                       : DXGI_FORMAT_B8G8R8A8_UNORM;
+  CD3D11_TEXTURE2D_DESC desc(format,
                              aRect.width, aRect.height, 1, 1,
                              D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 
@@ -607,7 +645,9 @@ CompositorD3D11::CopyBackdrop(const gfx::IntRect& aRect,
     return false;
   }
 
-  CD3D11_SHADER_RESOURCE_VIEW_DESC desc(D3D11_SRV_DIMENSION_TEXTURE2D, DXGI_FORMAT_B8G8R8A8_UNORM);
+  const DXGI_FORMAT format = mHDROutput ? DXGI_FORMAT_R16G16B16A16_FLOAT
+                                       : DXGI_FORMAT_B8G8R8A8_UNORM;
+  CD3D11_SHADER_RESOURCE_VIEW_DESC desc(D3D11_SRV_DIMENSION_TEXTURE2D, format);
 
   RefPtr<ID3D11ShaderResourceView> srv;
   HRESULT hr = mDevice->CreateShaderResourceView(texture, &desc, getter_AddRefs(srv));
@@ -771,7 +811,7 @@ CompositorD3D11::DrawQuad(const gfx::Rect& aRect,
       !aEffectChain.mSecondaryEffects[EffectTypes::BLEND_MODE] &&
       aOpacity == 1.0f && aTransform.Is2D() && aTransform.As2D().IsTranslation()) {
     const Color& color = static_cast<EffectSolidColor*>(aEffectChain.mPrimaryEffect.get())->mColor;
-    if (color.a == 1.0f) {
+    if (!mHDROutput && color.a == 1.0f) {
       IntPoint origin = mCurrentRT->GetOrigin();
       // Transform both edges in the shader's order before subtracting the
       // target origin; moving x/y and then adding width/height can round
@@ -802,6 +842,10 @@ CompositorD3D11::DrawQuad(const gfx::Rect& aRect,
   mVSConstants.renderTargetOffset[1] = origin.y;
 
   mPSConstants.layerOpacity[0] = aOpacity;
+  mPSConstants.ycbcrParams[1] = 0;
+  mPSConstants.ycbcrParams[2] = mHDROutput ? 1 : 0;
+  mPSConstants.blendConfig[3] = EffectHasPremultipliedAlpha(
+    aEffectChain.mPrimaryEffect);
 
   bool restoreBlendMode = false;
 
@@ -912,6 +956,7 @@ CompositorD3D11::DrawQuad(const gfx::Rect& aRect,
         NS_WARNING("Missing texture source!");
         return;
       }
+      mPSConstants.ycbcrParams[1] = source->IsFloat16() ? 1 : 0;
 
       ID3D11ShaderResourceView* srView = source->GetShaderResourceView();
       mContext->PSSetShaderResources(TexSlot::RGB, 1, &srView);
@@ -983,6 +1028,8 @@ CompositorD3D11::DrawQuad(const gfx::Rect& aRect,
       mContext->PSSetShaderResources(TexSlot::YHighBitDepth, 3,
                                      highBitDepthViews);
       mPSConstants.ycbcrParams[0] = ycbcrEffect->mBitDepth;
+      mPSConstants.ycbcrParams[1] = ycbcrEffect->mTransferCharacteristics;
+      mPSConstants.ycbcrParams[3] = ycbcrEffect->mColorPrimaries;
     }
     break;
   case EffectTypes::COMPONENT_ALPHA:
@@ -1378,8 +1425,10 @@ CompositorD3D11::VerifyBufferSize()
     }
   }
 
-  hr = mSwapChain->ResizeBuffers(1, mSize.width, mSize.height,
-                                 DXGI_FORMAT_B8G8R8A8_UNORM,
+  hr = mSwapChain->ResizeBuffers(mHDROutput ? 2 : 1,
+                                 mSize.width, mSize.height,
+                                 mHDROutput ? DXGI_FORMAT_R16G16B16A16_FLOAT
+                                            : DXGI_FORMAT_B8G8R8A8_UNORM,
                                  0);
 
   mVerifyBuffersFailed = FAILED(hr);
