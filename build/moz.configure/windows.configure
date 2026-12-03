@@ -413,18 +413,23 @@ set_config('INCLUDE', include_path)
 def lib_path(target, vc_path, windows_sdk_dir, ucrt_sdk_dir, dia_sdk_dir):
     if not vc_path:
         return
-    vc_target = {
-        'x86': '',
-        'x86_64': 'amd64',
-        'arm': 'arm',
+    vc_targets = {
+        'x86': ('x86', ''),
+        'x86_64': ('x64', 'amd64'),
+        'arm': ('arm', 'arm64'),
     }.get(target.cpu)
-    if vc_target is None:
+    if vc_targets is None:
         return
-    # As vc_target can be '', and os.path.join will happily use the empty
-    # string, leading to a string ending with a backslash, that Make will
-    # interpret as a "string continues on next line" indicator, use variable
-    # args.
-    vc_target = (vc_target,) if vc_target else ()
+    vc_lib = None
+    for vc_target in vc_targets:
+        candidate = os.path.join(vc_path, 'lib', vc_target) if vc_target else \
+            os.path.join(vc_path, 'lib')
+        if os.path.isfile(os.path.join(candidate, 'libcmt.lib')):
+            vc_lib = candidate
+            break
+    if not vc_lib:
+        die('Cannot find libcmt.lib in the detected Visual C++ toolset at %s' %
+            os.path.join(vc_path, 'lib'))
     sdk_target = {
         'x86': 'x86',
         'x86_64': 'x64',
@@ -435,7 +440,7 @@ def lib_path(target, vc_path, windows_sdk_dir, ucrt_sdk_dir, dia_sdk_dir):
     if lib_env:
         libs.append(lib_env)
     libs.extend((
-        os.path.join(vc_path, 'lib', *vc_target),
+        vc_lib,
         os.path.join(windows_sdk_dir.lib, 'um', sdk_target),
         os.path.join(ucrt_sdk_dir.lib, 'ucrt', sdk_target),
     ))
