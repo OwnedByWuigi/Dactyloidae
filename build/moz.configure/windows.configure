@@ -275,6 +275,30 @@ def vc_path(c_compiler, vc_compiler_path):
             if path:
                 roots.append(os.path.normpath(path))
 
+        for program_files in (os.environ.get('ProgramFiles'),
+                              os.environ.get('ProgramFiles(x86)')):
+            if not program_files:
+                continue
+            visual_studio = os.path.join(program_files,
+                                         'Microsoft Visual Studio')
+            try:
+                releases = os.listdir(visual_studio)
+            except OSError:
+                releases = []
+            # VS 2026 uses "18" here; prior releases use year names such as
+            # "2022". Check the VS 2026 directory first when it exists.
+            if '18' in releases:
+                releases.remove('18')
+                releases.insert(0, '18')
+            for release in releases:
+                release_dir = os.path.join(visual_studio, release)
+                try:
+                    editions = os.listdir(release_dir)
+                except OSError:
+                    editions = []
+                roots.extend(os.path.join(release_dir, edition)
+                             for edition in editions)
+
         registry_roots = (
             r'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\VisualStudio\SxS\VS7\*',
             r'HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\VisualStudio\SxS\VS7\*',
@@ -284,7 +308,8 @@ def vc_path(c_compiler, vc_compiler_path):
 
         toolsets = []
         for root in roots:
-            if (os.path.isdir(os.path.join(root, 'include')) and
+            if (os.path.isfile(os.path.join(root, 'include',
+                                            'vcruntime.h')) and
                     os.path.isdir(os.path.join(root, 'lib'))):
                 toolsets.append(root)
                 continue
@@ -298,7 +323,8 @@ def vc_path(c_compiler, vc_compiler_path):
                 versions = []
             for version in versions:
                 path = os.path.join(msvc_dir, version)
-                if (os.path.isdir(os.path.join(path, 'include')) and
+                if (os.path.isfile(os.path.join(path, 'include',
+                                                'vcruntime.h')) and
                         os.path.isdir(os.path.join(path, 'lib'))):
                     toolsets.append(path)
 
@@ -330,6 +356,9 @@ def vc_path(c_compiler, vc_compiler_path):
         if (os.path.isdir(os.path.join(result, 'include')) and
                 os.path.isdir(os.path.join(result, 'lib'))):
             break
+    if not os.path.isfile(os.path.join(result, 'include', 'vcruntime.h')):
+        die('Cannot find vcruntime.h in the detected Visual C++ toolset at %s' %
+            result)
     return result
 
 
@@ -357,11 +386,11 @@ def include_path(compiler, vc_path, windows_sdk_dir, ucrt_sdk_dir,
             'Please install them.' % windows_sdk_dir.path)
 
     includes = []
+    if vc_path:
+        includes.append(os.path.join(vc_path, 'include'))
     include_env = os.environ.get('INCLUDE')
     if include_env:
         includes.append(include_env)
-    if vc_path:
-        includes.append(os.path.join(vc_path, 'include'))
     includes.extend((
         os.path.join(windows_sdk_dir.include, 'shared'),
         os.path.join(windows_sdk_dir.include, 'um'),
