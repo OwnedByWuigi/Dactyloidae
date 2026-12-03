@@ -16,4 +16,4 @@ if CONFIG['CLANG_CL']:
     # SoundTouch uses clang's OpenMP runtime. Link its import library into the
     # containing LGPL DLL and place the runtime beside the browser binaries.
     OS_LIBS += ['C:/Program Files/LLVM/bin/lib/libomp']
-    FINAL_TARGET_FILES += ['C:/Program Files/LLVM/bin/bin/libomp.dll']
+    FINAL_TARGET_FILES += ['C:/Program Files/LLVM/bin/libomp.dll']
