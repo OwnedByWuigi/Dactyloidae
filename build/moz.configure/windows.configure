@@ -262,6 +262,7 @@ def valid_ucrt_sdk_dir(windows_sdk_dir, windows_sdk_dir_env):
 @depends_win(c_compiler, vc_compiler_path)
 @imports('os')
 @imports(_from='__builtin__', _import='sorted')
+@imports(_from='__builtin__', _import='OSError')
 def vc_path(c_compiler, vc_compiler_path):
     if c_compiler.type == 'msvc':
         compiler_path = os.path.dirname(find_program(c_compiler.compiler))
