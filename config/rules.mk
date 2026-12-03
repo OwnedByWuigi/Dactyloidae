@@ -453,7 +453,9 @@ else
 OUTOPTION = -o # eol
 endif # WINNT && !GNU_CC
 
-ifneq (,$(filter ml% llvm-ml%,$(AS)))
+ifneq (,$(filter llvm-ml%,$(AS)))
+ASOUTOPTION = /Fo# eol
+else ifneq (,$(filter ml%,$(AS)))
 ASOUTOPTION = -Fo# eol
 else
 ASOUTOPTION = -o # eol
