@@ -290,10 +290,12 @@ def dia_sdk_dir(vc_path):
             return path
 
 
-@depends_win(vc_path, valid_windows_sdk_dir, valid_ucrt_sdk_dir, dia_sdk_dir)
+@depends_win(c_compiler, vc_path, valid_windows_sdk_dir,
+             valid_ucrt_sdk_dir, dia_sdk_dir)
 @imports('os')
-def include_path(vc_path, windows_sdk_dir, ucrt_sdk_dir, dia_sdk_dir):
-    if not vc_path:
+def include_path(compiler, vc_path, windows_sdk_dir, ucrt_sdk_dir,
+                 dia_sdk_dir):
+    if compiler.type != 'msvc':
         return
 
     winrt_dir = os.path.join(windows_sdk_dir.include, 'winrt')
@@ -305,8 +307,9 @@ def include_path(vc_path, windows_sdk_dir, ucrt_sdk_dir, dia_sdk_dir):
     include_env = os.environ.get('INCLUDE')
     if include_env:
         includes.append(include_env)
+    if vc_path:
+        includes.append(os.path.join(vc_path, 'include'))
     includes.extend((
-        os.path.join(vc_path, 'include'),
         os.path.join(windows_sdk_dir.include, 'shared'),
         os.path.join(windows_sdk_dir.include, 'um'),
         winrt_dir,
