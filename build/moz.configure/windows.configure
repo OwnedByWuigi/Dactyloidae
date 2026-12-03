@@ -259,23 +259,25 @@ def valid_ucrt_sdk_dir(windows_sdk_dir, windows_sdk_dir_env):
     )
 
 
-@depends_win(c_compiler)
+@depends_win(c_compiler, vc_compiler_path)
 @imports('os')
-def vc_path(c_compiler):
-    if c_compiler.type != 'msvc':
+def vc_path(c_compiler, vc_compiler_path):
+    if c_compiler.type == 'msvc':
+        compiler_path = os.path.dirname(find_program(c_compiler.compiler))
+    elif c_compiler.type == 'clang-cl' and vc_compiler_path:
+        compiler_path = vc_compiler_path[0]
+    else:
         return
-    # Normally, we'd start from c_compiler.compiler, but for now, it's not the
-    # ideal full path to the compiler. At least, we're guaranteed find_program
-    # will get us the one we found in toolchain.configure.
-    cl = find_program(c_compiler.compiler)
-    result = os.path.dirname(cl)
+    # Find the MSVC toolset root, which contains its headers and libraries.
+    result = compiler_path
     while True:
-        next, p = os.path.split(result)
+        next, _ = os.path.split(result)
         if next == result:
-            die('Cannot determine the Visual C++ directory the compiler (%s) '
-                'is in' % cl)
+            die('Cannot determine the Visual C++ directory for compiler %s' %
+                c_compiler.compiler)
         result = next
-        if p.lower() == 'bin':
+        if (os.path.isdir(os.path.join(result, 'include')) and
+                os.path.isdir(os.path.join(result, 'lib'))):
             break
     return result
 
@@ -295,7 +297,7 @@ def dia_sdk_dir(vc_path):
 @imports('os')
 def include_path(compiler, vc_path, windows_sdk_dir, ucrt_sdk_dir,
                  dia_sdk_dir):
-    if compiler.type != 'msvc':
+    if compiler.type not in ('msvc', 'clang-cl'):
         return
 
     winrt_dir = os.path.join(windows_sdk_dir.include, 'winrt')
