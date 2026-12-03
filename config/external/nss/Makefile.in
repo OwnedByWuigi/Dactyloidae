@@ -260,6 +260,9 @@ endif
 # the MSVC option is not.
 ifeq (WINNT,$(OS_TARGET))
 NSS_XCFLAGS += $(filter -arch:%,$(CFLAGS))
+ifeq (1,$(CLANG_CL))
+DEFAULT_GMAKE_FLAGS += AS='$(AS)'
+endif
 endif
 
 # freebl's x86 AES/GCM sources use AES-NI and PCLMUL intrinsics. The nested

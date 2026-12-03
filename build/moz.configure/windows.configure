@@ -456,12 +456,57 @@ set_config('LIB', lib_path)
 
 option(env='MT', nargs=1, help='Path to the Microsoft Manifest Tool')
 
-@depends_win(valid_windows_sdk_dir, valid_ucrt_sdk_dir)
+@depends_win(c_compiler, target)
+@imports('os')
+def llvm_masm_assembler(c_compiler, target):
+    if c_compiler.type != 'clang-cl':
+        return
+
+    if target.cpu == 'x86_64':
+        assembler = 'llvm-ml64.exe'
+    elif target.cpu == 'x86':
+        assembler = 'llvm-ml.exe'
+    else:
+        return
+
+    compiler = find_program(c_compiler.compiler)
+    paths = [os.path.dirname(compiler), os.environ.get('PATH')] if compiler else None
+    if not paths:
+        paths = [os.environ.get('PATH')]
+    path = find_program(assembler, paths=paths)
+    if not path:
+        die('Could not find %s. Install the LLVM tools or add their directory '
+            'to PATH.' % assembler)
+
+    # The build expects the MASM assembler name in AS and resolves it through
+    # PATH. Keep the tool's directory available to old-configure and sub-makes.
+    return path
+
+
+@depends_win(llvm_masm_assembler)
+@imports('os')
+def use_llvm_masm(llvm_masm_assembler):
+    if not llvm_masm_assembler:
+        return
+    return os.path.dirname(llvm_masm_assembler)
+
+
+@depends_win(llvm_masm_assembler)
+@imports('os')
+def llvm_masm_name(llvm_masm_assembler):
+    return os.path.basename(llvm_masm_assembler) if llvm_masm_assembler else None
+
+set_config('AS', llvm_masm_name)
+add_old_configure_assignment('AS', llvm_masm_name)
+
+
+@depends_win(valid_windows_sdk_dir, valid_ucrt_sdk_dir, use_llvm_masm)
 @imports(_from='os', _import='environ')
 @imports('platform')
-def sdk_bin_path(valid_windows_sdk_dir, valid_ucrt_sdk_dir):
+@imports('os')
+def sdk_bin_path(valid_windows_sdk_dir, valid_ucrt_sdk_dir, llvm_masm_dir):
     if not valid_windows_sdk_dir:
-        return
+        return [environ['PATH']] + ([llvm_masm_dir] if llvm_masm_dir else [])
 
     vc_host = {
         'x86': 'x86',
@@ -476,6 +521,8 @@ def sdk_bin_path(valid_windows_sdk_dir, valid_ucrt_sdk_dir):
         environ['PATH'],
         os.path.join(valid_windows_sdk_dir.path, versioned_bin, vc_host)
     ]
+    if llvm_masm_dir:
+        result.append(llvm_masm_dir)
     if vc_host == 'x64':
         result.append(
             os.path.join(valid_windows_sdk_dir.path, versioned_bin, 'x86'))

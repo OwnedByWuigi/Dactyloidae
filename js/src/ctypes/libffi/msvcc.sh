@@ -50,6 +50,8 @@ cl="cl"
 ml="ml"
 safeseh="-safeseh"
 output=
+is_64bit=
+clang_cl=
 
 while [ $# -gt 0 ]
 do
@@ -64,12 +66,13 @@ do
       shift 1
     ;;
     -m64)
-      ml="ml64" # "$MSVC/x86_amd64/ml64"
+      is_64bit=1
       safeseh=
       shift 1
     ;;
     -clang-cl)
       cl="clang-cl"
+      clang_cl=1
       shift 1
     ;;
     -O0)
@@ -208,6 +211,16 @@ do
     ;;
   esac
 done
+
+if [ -n "$clang_cl" ]; then
+    if [ -n "$is_64bit" ]; then
+        ml="llvm-ml64.exe"
+    else
+        ml="llvm-ml.exe"
+    fi
+elif [ -n "$is_64bit" ]; then
+    ml="ml64"
+fi
 
 # If -Zi is specified, certain optimizations are implicitly disabled
 # by MSVC. Add back those optimizations if this is an optimized build.
