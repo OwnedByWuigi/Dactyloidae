@@ -496,7 +496,6 @@ def use_llvm_masm(llvm_masm_assembler):
 def llvm_masm_name(llvm_masm_assembler):
     return os.path.basename(llvm_masm_assembler) if llvm_masm_assembler else None
 
-set_config('AS', llvm_masm_name)
 add_old_configure_assignment('AS', llvm_masm_name)
 
 
