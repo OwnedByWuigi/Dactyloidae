@@ -21,6 +21,8 @@ from buildconfig import substs
 
 def dependentlibs_dumpbin(lib):
     '''Returns the list of dependencies declared in the given DLL'''
+    if substs.get('CLANG_CL'):
+        return dependentlibs_llvm_readobj(lib)
     try:
         proc = subprocess.Popen(['dumpbin', '-dependents', lib], stdout = subprocess.PIPE)
     except OSError:
@@ -37,6 +39,25 @@ def dependentlibs_dumpbin(lib):
              # first one is interesting. The second one is for delayload-ed
              # libraries.
              break
+    proc.wait()
+    return deps
+
+def dependentlibs_llvm_readobj(lib):
+    '''Returns the list of dependencies declared in the given PE/COFF DLL'''
+    proc = subprocess.Popen(['llvm-readobj', '--coff-imports', lib], stdout = subprocess.PIPE)
+    deps = []
+    in_import = False
+    for line in proc.stdout:
+        if re.match(r'\s*Import \{', line):
+            in_import = True
+        elif re.match(r'\s*DelayImport \{', line):
+            in_import = False
+        elif in_import:
+            match = re.match(r'\s*Name: (\S+)', line)
+            if match:
+                deps.append(match.group(1))
+            elif line.strip() == '}':
+                in_import = False
     proc.wait()
     return deps
 
