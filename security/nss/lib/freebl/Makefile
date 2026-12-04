@@ -176,11 +176,13 @@ else
     # The Intel AES assembly code requires Visual C++ 2010.
     # if $(_MSC_VER) >= 1600 (Visual C++ 2010)
     ifeq ($(firstword $(sort $(_MSC_VER) 1600)),1600)
-	ifneq ($(CLANG_CL),1)
-	    DEFINES += -DUSE_HW_AES -DINTEL_GCM
+	DEFINES += -DUSE_HW_AES -DINTEL_GCM
+	ifeq ($(CLANG_CL),1)
+	    ASFILES += intel-aes-x86-nasm.asm intel-gcm-x86-nasm.asm
+	else
 	    ASFILES += intel-aes-x86-masm.asm intel-gcm-x86-masm.asm
-	    EXTRA_SRCS += intel-gcm-wrap.c
 	endif
+	EXTRA_SRCS += intel-gcm-wrap.c
     endif
 endif
 else
@@ -194,17 +196,23 @@ else
     ifdef BUILD_OPT
 	OPTIMIZER += -Ox  # maximum optimization for freebl
     endif
-    ASFILES  = arcfour-amd64-masm.asm mpi_amd64_masm.asm mp_comba_amd64_masm.asm
+    ifeq ($(CLANG_CL),1)
+	ASFILES  = arcfour-amd64-nasm.asm mpi_amd64_nasm.asm mp_comba_amd64_nasm.asm
+    else
+	ASFILES  = arcfour-amd64-masm.asm mpi_amd64_masm.asm mp_comba_amd64_masm.asm
+    endif
     DEFINES += -DNSS_BEVAND_ARCFOUR -DMPI_AMD64 -DMP_ASSEMBLY_MULTIPLY
     DEFINES += -DNSS_USE_COMBA
     # The Intel AES assembly code requires Visual C++ 2010 (10.0). The _xgetbv
     # compiler intrinsic function requires Visual C++ 2010 (10.0) SP1.
     ifeq ($(_MSC_VER_GE_10SP1),1)
-	ifneq ($(CLANG_CL),1)
-	    DEFINES += -DUSE_HW_AES -DINTEL_GCM
+	DEFINES += -DUSE_HW_AES -DINTEL_GCM
+	ifeq ($(CLANG_CL),1)
+	    ASFILES += intel-aes-x64-nasm.asm intel-gcm-x64-nasm.asm
+	else
 	    ASFILES += intel-aes-x64-masm.asm intel-gcm-x64-masm.asm
-	    EXTRA_SRCS += intel-gcm-wrap.c
 	endif
+	EXTRA_SRCS += intel-gcm-wrap.c
     endif
     MPI_SRCS += mpi_amd64.c
 endif

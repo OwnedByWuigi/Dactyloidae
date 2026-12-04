@@ -417,9 +417,15 @@ $(OBJDIR)/$(PROG_PREFIX)%$(OBJ_SUFFIX): %.s
 	$(AS) -o $@ $(ASFLAGS) -c $<
 endif
 
+ifeq ($(CLANG_CL),1)
+$(OBJDIR)/$(PROG_PREFIX)%$(OBJ_SUFFIX): %.asm
+	@$(MAKE_OBJDIR)
+	"$(AS)" $(ASFLAGS) -o $@ $<
+else
 $(OBJDIR)/$(PROG_PREFIX)%$(OBJ_SUFFIX): %.asm
 	@$(MAKE_OBJDIR)
 	$(AS) -Fo$@ $(ASFLAGS) -c $<
+endif
 
 $(OBJDIR)/$(PROG_PREFIX)%$(OBJ_SUFFIX): %.S
 	@$(MAKE_OBJDIR)
