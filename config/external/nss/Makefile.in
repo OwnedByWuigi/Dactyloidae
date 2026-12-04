@@ -262,6 +262,7 @@ ifeq (WINNT,$(OS_TARGET))
 NSS_XCFLAGS += $(filter -arch:%,$(CFLAGS))
 ifeq (1,$(CLANG_CL))
 DEFAULT_GMAKE_FLAGS += AS='$(AS)'
+DEFAULT_GMAKE_FLAGS += AR='llvm-lib.exe' AR_FLAGS='$(AR_FLAGS:$@=$$@)'
 endif
 endif
 
