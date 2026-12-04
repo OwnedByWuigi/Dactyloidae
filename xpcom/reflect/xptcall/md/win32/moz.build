@@ -6,10 +6,10 @@
 if CONFIG['TARGET_CPU'] == 'x86_64':
     if CONFIG['CLANG_CL']:
         SOURCES += [
-            'xptcinvoke_x86_64.cpp',
-            'xptcstubs_x86_64.cpp',
             'xptcinvoke_asm_x86_64_nasm.asm',
+            'xptcinvoke_x86_64.cpp',
             'xptcstubs_asm_x86_64_nasm.asm',
+            'xptcstubs_x86_64.cpp',
         ]
         USE_NASM = True
     elif CONFIG['GNU_CXX']:
