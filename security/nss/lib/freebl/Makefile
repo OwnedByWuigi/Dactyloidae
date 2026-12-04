@@ -176,11 +176,10 @@ else
     # The Intel AES assembly code requires Visual C++ 2010.
     # if $(_MSC_VER) >= 1600 (Visual C++ 2010)
     ifeq ($(firstword $(sort $(_MSC_VER) 1600)),1600)
-	DEFINES += -DUSE_HW_AES -DINTEL_GCM
-	ASFILES += intel-aes-x86-masm.asm intel-gcm-x86-masm.asm
-	EXTRA_SRCS += intel-gcm-wrap.c
-	ifeq ($(CLANG_CL),1)
-	    INTEL_GCM_CLANG_CL = 1
+	ifneq ($(CLANG_CL),1)
+	    DEFINES += -DUSE_HW_AES -DINTEL_GCM
+	    ASFILES += intel-aes-x86-masm.asm intel-gcm-x86-masm.asm
+	    EXTRA_SRCS += intel-gcm-wrap.c
 	endif
     endif
 endif
@@ -201,10 +200,7 @@ else
     # The Intel AES assembly code requires Visual C++ 2010 (10.0). The _xgetbv
     # compiler intrinsic function requires Visual C++ 2010 (10.0) SP1.
     ifeq ($(_MSC_VER_GE_10SP1),1)
-	ifeq ($(CLANG_CL),1)
-	    DEFINES += -DUSE_HW_AES
-	    ASFILES += intel-aes-x64-masm.asm
-	else
+	ifneq ($(CLANG_CL),1)
 	    DEFINES += -DUSE_HW_AES -DINTEL_GCM
 	    ASFILES += intel-aes-x64-masm.asm intel-gcm-x64-masm.asm
 	    EXTRA_SRCS += intel-gcm-wrap.c
@@ -772,13 +768,6 @@ $(OBJDIR)/$(PROG_PREFIX)intel-gcm-wrap$(OBJ_SUFFIX): CFLAGS += -mssse3
 ifdef CC_IS_CLANG
 $(OBJDIR)/$(PROG_PREFIX)intel-gcm$(OBJ_SUFFIX): CFLAGS += -no-integrated-as
 endif
-endif
-
-ifdef INTEL_GCM_CLANG_CL
-#
-# clang-cl needs -mssse3
-#
-$(OBJDIR)/$(PROG_PREFIX)intel-gcm-wrap$(OBJ_SUFFIX): CFLAGS += -mssse3
 endif
 
 ifeq ($(CPU_ARCH),arm)
