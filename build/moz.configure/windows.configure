@@ -408,9 +408,36 @@ def include_path(compiler, vc_path, windows_sdk_dir, ucrt_sdk_dir,
 set_config('INCLUDE', include_path)
 
 
-@depends_win(target, vc_path, valid_windows_sdk_dir, valid_ucrt_sdk_dir, dia_sdk_dir)
+@depends_win(c_compiler)
 @imports('os')
-def lib_path(target, vc_path, windows_sdk_dir, ucrt_sdk_dir, dia_sdk_dir):
+def llvm_openmp_runtime(c_compiler):
+    if c_compiler.type != 'clang-cl':
+        return
+
+    compiler = find_program(c_compiler.compiler)
+    if not compiler:
+        return
+
+    llvm_bin = os.path.dirname(compiler)
+    libdir = os.path.join(llvm_bin, 'lib')
+    dll = os.path.join(llvm_bin, 'libomp.dll')
+    if (os.path.isfile(os.path.join(libdir, 'libomp.lib')) and
+            os.path.isfile(dll)):
+        return namespace(libdir=libdir, dll=dll)
+
+
+@depends_win(llvm_openmp_runtime)
+def llvm_openmp_dll(runtime):
+    return runtime.dll if runtime else None
+
+set_config('LLVM_LIBOMP_DLL', llvm_openmp_dll)
+
+
+@depends_win(target, vc_path, valid_windows_sdk_dir, valid_ucrt_sdk_dir,
+             dia_sdk_dir, llvm_openmp_runtime)
+@imports('os')
+def lib_path(target, vc_path, windows_sdk_dir, ucrt_sdk_dir, dia_sdk_dir,
+             llvm_openmp_runtime):
     if not vc_path:
         return
     vc_targets = {
@@ -446,6 +473,8 @@ def lib_path(target, vc_path, windows_sdk_dir, ucrt_sdk_dir, dia_sdk_dir):
     ))
     if dia_sdk_dir:
         libs.append(os.path.join(dia_sdk_dir, 'lib', *vc_target))
+    if llvm_openmp_runtime:
+        libs.append(llvm_openmp_runtime.libdir)
     # Set in the environment for old-configure
     libs = os.pathsep.join(libs)
     os.environ['LIB'] = libs
