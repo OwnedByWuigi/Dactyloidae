@@ -201,11 +201,13 @@ else
     # The Intel AES assembly code requires Visual C++ 2010 (10.0). The _xgetbv
     # compiler intrinsic function requires Visual C++ 2010 (10.0) SP1.
     ifeq ($(_MSC_VER_GE_10SP1),1)
-	DEFINES += -DUSE_HW_AES -DINTEL_GCM
-	ASFILES += intel-aes-x64-masm.asm intel-gcm-x64-masm.asm
-	EXTRA_SRCS += intel-gcm-wrap.c
 	ifeq ($(CLANG_CL),1)
-	    INTEL_GCM_CLANG_CL = 1
+	    DEFINES += -DUSE_HW_AES
+	    ASFILES += intel-aes-x64-masm.asm
+	else
+	    DEFINES += -DUSE_HW_AES -DINTEL_GCM
+	    ASFILES += intel-aes-x64-masm.asm intel-gcm-x64-masm.asm
+	    EXTRA_SRCS += intel-gcm-wrap.c
 	endif
     endif
     MPI_SRCS += mpi_amd64.c

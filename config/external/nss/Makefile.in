@@ -270,7 +270,8 @@ endif
 # NSS build's per-object flags are not propagated through this wrapper when
 # using clang-cl, so pass them explicitly.
 ifeq (1,$(CLANG_CL))
-NSS_XCFLAGS += -maes -mpclmul
+NSS_XCFLAGS += -maes -mpclmul -w
+DEFAULT_GMAKE_FLAGS += NSS_ENABLE_WERROR=0
 endif
 
 # Enable short header experiment. Firefox only.
