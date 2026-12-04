@@ -28,6 +28,7 @@ global s_mp_mul_comba_4
 global s_mp_mul_comba_8
 global s_mp_mul_comba_16
 global s_mp_mul_comba_32
+global s_mp_sqr_comba_4
 global s_mp_sqr_comba_8
 global s_mp_sqr_comba_16
 global s_mp_sqr_comba_32
