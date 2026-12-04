@@ -60,7 +60,11 @@ OS_LDFLAGS += -Wl,-z,defs
 endif
 
 ifdef _MSC_VER
+ifeq ($(CLANG_CL),1)
+get_first_and_last = llvm-readobj --coff-exports $1 | awk '/^[[:space:]]*Name:/ { name=$$2 } /^[[:space:]]*RVA:/ { if (name ~ /_NSModule@@/) print $$2, name }' | sort -k1,1g | awk '{ name=$$2; sub(/^[?]/, "", name); sub(/@@.*/, "", name); if (NR == 1) first=name; last=name } END { print first; if (NR > 1) print last }'
+else
 get_first_and_last = dumpbin -exports $1 | grep _NSModule@@ | sort -k 3 | sed -n 's/^.*?\([^@]*\)@@.*$$/\1/;1p;$$p'
+endif
 else
 get_first_and_last = $(TOOLCHAIN_PREFIX)nm -g $1 | grep _NSModule$$ | grep -vw refptr | sort | sed -n 's/^.* _*\([^ ]*\)$$/\1/;1p;$$p'
 endif
