@@ -420,7 +420,7 @@ endif
 ifeq ($(CLANG_CL),1)
 $(OBJDIR)/$(PROG_PREFIX)%$(OBJ_SUFFIX): %.asm
 	@$(MAKE_OBJDIR)
-	"$(AS)" $(ASFLAGS) -o $@ $<
+	"$(AS)" $(NSS_NASM_ASFLAGS) -o $@ $<
 else
 $(OBJDIR)/$(PROG_PREFIX)%$(OBJ_SUFFIX): %.asm
 	@$(MAKE_OBJDIR)
