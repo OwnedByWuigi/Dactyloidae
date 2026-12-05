@@ -22,40 +22,24 @@ if errorlevel 1 goto :error
 >"%DEST%" echo struct ShaderBytes { const void* mData; size_t mLength; };
 if errorlevel 1 goto :error
 
-call :makeShaderVS LayerQuadVS || goto :error
-call :makeShaderPS SolidColorShader || goto :error
-call :makeShaderPS RGBShader || goto :error
-call :makeShaderPS RGBAShader || goto :error
-call :makeShaderPS ComponentAlphaShader || goto :error
-call :makeShaderPS YCbCrShader || goto :error
-call :makeShaderVS LayerQuadMaskVS || goto :error
-call :makeShaderPS SolidColorShaderMask || goto :error
-call :makeShaderPS RGBShaderMask || goto :error
-call :makeShaderPS RGBAShaderMask || goto :error
-call :makeShaderPS YCbCrShaderMask || goto :error
-call :makeShaderPS ComponentAlphaShaderMask || goto :error
-call :makeShaderVS LayerQuadBlendVS || goto :error
-call :makeShaderVS LayerQuadBlendMaskVS || goto :error
-call :makeShaderPS BlendShader || goto :error
+for %%S in (LayerQuadVS LayerQuadMaskVS LayerQuadBlendVS LayerQuadBlendMaskVS) do (
+  fxc.exe /nologo %FXC_FLAGS% /Tvs_4_0_level_9_3 "%SRC%" /E%%S /Vn%%S /Fh"%TEMPFILE%"
+  if errorlevel 1 goto :error
+  >>"%TEMPFILE%" echo ShaderBytes s%%S = { %%S, sizeof(%%S) };
+  type "%TEMPFILE%" >> "%DEST%"
+  if errorlevel 1 goto :error
+)
+
+for %%S in (SolidColorShader RGBShader RGBAShader ComponentAlphaShader YCbCrShader SolidColorShaderMask RGBShaderMask RGBAShaderMask YCbCrShaderMask ComponentAlphaShaderMask BlendShader) do (
+  fxc.exe /nologo %FXC_FLAGS% /Tps_4_0_level_9_3 "%SRC%" /E%%S /Vn%%S /Fh"%TEMPFILE%"
+  if errorlevel 1 goto :error
+  >>"%TEMPFILE%" echo ShaderBytes s%%S = { %%S, sizeof(%%S) };
+  type "%TEMPFILE%" >> "%DEST%"
+  if errorlevel 1 goto :error
+)
 
 del /q "%TEMPFILE%" 2>nul
 popd
-exit /b 0
-
-:makeShaderVS
-fxc.exe /nologo %FXC_FLAGS% /Tvs_4_0_level_9_3 "%SRC%" /E%1 /Vn%1 /Fh"%TEMPFILE%"
-if errorlevel 1 exit /b 1
->>"%TEMPFILE%" echo ShaderBytes s%1 = { %1, sizeof(%1) };
-type "%TEMPFILE%" >> "%DEST%"
-if errorlevel 1 exit /b 1
-exit /b 0
-
-:makeShaderPS
-fxc.exe /nologo %FXC_FLAGS% /Tps_4_0_level_9_3 "%SRC%" /E%1 /Vn%1 /Fh"%TEMPFILE%"
-if errorlevel 1 exit /b 1
->>"%TEMPFILE%" echo ShaderBytes s%1 = { %1, sizeof(%1) };
-type "%TEMPFILE%" >> "%DEST%"
-if errorlevel 1 exit /b 1
 exit /b 0
 
 :error
