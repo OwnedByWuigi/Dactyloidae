@@ -1015,8 +1015,8 @@ AES_InitContext(AESContext *cx, const unsigned char *key, unsigned int keysize,
             break;
         case NSS_AES_GCM:
 #if defined(INTEL_GCM) && defined(USE_HW_AES)
-            if (aesni_support() && (keysize % 8) == 0 && avx_support() &&
-                clmul_support()) {
+            if (aesni_support() && ssse3_support() && (keysize % 8) == 0 &&
+                avx_support() && clmul_support()) {
                 cx->worker_cx = intel_AES_GCM_CreateContext(cx, cx->worker, iv);
                 cx->worker = (freeblCipherFunc)(encrypt ? intel_AES_GCM_EncryptUpdate
                                                         : intel_AES_GCM_DecryptUpdate);

@@ -111,8 +111,8 @@ endif
 ifeq (,$(filter-out i386 x386 x86 x86_64,$(CPU_ARCH)))
         DEFINES += -DNSS_X86_OR_X64
         EXTRA_SRCS += gcm-x86.c aes-x86.c
-$(OBJDIR)/gcm-x86.o: CFLAGS += -mpclmul -maes
-$(OBJDIR)/aes-x86.o: CFLAGS += -mpclmul -maes
+$(OBJDIR)/$(PROG_PREFIX)gcm-x86$(OBJ_SUFFIX): CFLAGS += -mpclmul -maes
+$(OBJDIR)/$(PROG_PREFIX)aes-x86$(OBJ_SUFFIX): CFLAGS += -mpclmul -maes
 ifneq (,$(USE_64)$(USE_X32))
         DEFINES += -DNSS_X64
 else
@@ -182,6 +182,7 @@ else
 	else
 	    ASFILES += intel-aes-x86-masm.asm intel-gcm-x86-masm.asm
 	endif
+	INTEL_GCM = 1
 	EXTRA_SRCS += intel-gcm-wrap.c
     endif
 endif
@@ -212,6 +213,7 @@ else
 	else
 	    ASFILES += intel-aes-x64-masm.asm intel-gcm-x64-masm.asm
 	endif
+	INTEL_GCM = 1
 	EXTRA_SRCS += intel-gcm-wrap.c
     endif
     MPI_SRCS += mpi_amd64.c
