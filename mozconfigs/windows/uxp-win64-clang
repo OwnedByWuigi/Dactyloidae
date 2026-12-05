@@ -4,7 +4,7 @@
 # Force clang-cl toolchain
 # ============================
 
-export CLANG='/c/Program Files/LLVM/bin'
+export CLANG='/c/Program Files/LLVM/bin' 
 
 # Force compiler + linker + tools
 export CC="clang-cl.exe"

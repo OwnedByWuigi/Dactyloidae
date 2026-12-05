@@ -169,6 +169,28 @@ VS_MASK_OUTPUT LayerQuadMaskVS(const VS_INPUT aVertex)
   return outp;
 }
 
+float3 SRGBToLinear(const float3 color)
+{
+  float3 low = color / 12.92;
+  float3 high = pow(max((color + 0.055) / 1.055, 0.0), 2.4);
+  return lerp(high, low, step(color, 0.04045));
+}
+
+float4 ConvertSDRToScRGB(float4 color)
+{
+  if (iYCbCrParams.z == 0 || iYCbCrParams.y == 1)
+    return color;
+
+  bool premultiplied = iBlendConfig.w != 0;
+  float alpha = color.a;
+  if (premultiplied && alpha > 0.0)
+    color.rgb /= alpha;
+  color.rgb = SRGBToLinear(color.rgb);
+  if (premultiplied)
+    color.rgb *= alpha;
+  return color;
+}
+
 float4 RGBAShaderMask(const VS_MASK_OUTPUT aVertex) : SV_Target
 {
   float2 maskCoords = aVertex.vMaskCoords.xy / aVertex.vMaskCoords.z;
@@ -208,13 +230,6 @@ For [0,1] instead of [0,255], and to 5 places:
 [G] = [1.16438, -0.21325, -0.53291] x [Cb - 0.50196]
 [B]   [1.16438,  2.11240,  0.00000]   [Cr - 0.50196]
 */
-float3 SRGBToLinear(const float3 color)
-{
-  float3 low = color / 12.92;
-  float3 high = pow(max((color + 0.055) / 1.055, 0.0), 2.4);
-  return lerp(high, low, step(color, 0.04045));
-}
-
 float3 BT709ToLinear(const float3 color)
 {
   float3 low = color / 4.5;
@@ -253,21 +268,6 @@ float3 HLGToScRGB(const float3 color)
   float3 scene = lerp(high, low, step(signal, 0.5));
   // Use the HLG reference display peak of 1000 nits and system gamma 1.2.
   return pow(max(scene, 0.0), 1.2) * (1000.0 / 80.0);
-}
-
-float4 ConvertSDRToScRGB(float4 color)
-{
-  if (iYCbCrParams.z == 0 || iYCbCrParams.y == 1)
-    return color;
-
-  bool premultiplied = iBlendConfig.w != 0;
-  float alpha = color.a;
-  if (premultiplied && alpha > 0.0)
-    color.rgb /= alpha;
-  color.rgb = SRGBToLinear(color.rgb);
-  if (premultiplied)
-    color.rgb *= alpha;
-  return color;
 }
 
 float4 CalculateYCbCrColor(const float2 aTexCoords)
