@@ -2109,7 +2109,10 @@ if test "$JS_HAS_CTYPES"; then
   dnl JS_HAS_CTYPES is defined by Python configure. This check remains
   dnl as long as determining $AS remains in old-configure.
   dnl Error out if we're on MSVC and MASM is unavailable.
-  if test -n "$_MSC_VER" -a \( "$AS" != "ml.exe" -a "$AS" != "ml64.exe" \) -a \( "$AS" != "llvm-ml.exe" -a "$AS" != "llvm-ml64.exe" \); then
+  dnl clang-cl's llvm-ml assembler is selected and checked by windows.configure.
+  dnl Its basename can be an MSYS short name (for example LLVM-M~1.EXE), so
+  dnl don't reject it using the exact-name check below.
+  if test -n "$_MSC_VER" -a -z "$CLANG_CL" -a \( "$AS" != "ml.exe" -a "$AS" != "ml64.exe" \) -a \( "$AS" != "llvm-ml.exe" -a "$AS" != "llvm-ml64.exe" \); then
     AC_MSG_ERROR([\"$AS\" is not a suitable assembler to build js-ctypes. If you are building with MS Visual Studio 8 Express, you may download the MASM 8.0 package, upgrade to Visual Studio 9 Express, or install the Vista SDK. Or do not use --enable-ctypes.])
   fi
 fi
