@@ -43,7 +43,7 @@
 .386
 .MODEL FLAT, C
 
-EXTRN ffi_closure_SYSV_inner:NEAR
+EXTRN ffi_closure_SYSV_inner:PROC
 
 _TEXT SEGMENT
 
